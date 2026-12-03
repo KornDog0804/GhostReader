@@ -377,19 +377,7 @@ private fun GhostApp(incomingMagnet: String?, onMagnetConsumed: () -> Unit) {
          if (torrentBusy) OutlinedButton(onClick = { audioSelection?.complete(emptySet()); torrentEngine?.cancel(); torrentStatus = "Cancelling..." }) { Text("Cancel") }
         }
         Spacer(Modifier.height(8.dp))
-        OutlinedButton(
-         enabled = !torrentBusy && magnet.trim().startsWith("magnet:?xt=urn:btih:", true),
-         onClick = {
-          try {
-           val intent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(magnet.trim()))
-           ctx.startActivity(Intent.createChooser(intent, "Open magnet with torrent app"))
-          } catch (e: Exception) {
-           error = "No torrent app available for magnet links: ${e.message}"
-          }
-         },
-         modifier = Modifier.fillMaxWidth()
-        ) { Text("Open magnet in LibreTorrent") }
-        Text("When the authorized download finishes in LibreTorrent, use Import EPUB, audiobook, PDF, or CBZ above and choose the saved file from Downloads.", color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
+        Text("Magnets from TorrentSearch download directly in GhostReader.", color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
         if (torrentStatus.isNotBlank()) Text(torrentStatus, color = Color.LightGray)
        }
       }
