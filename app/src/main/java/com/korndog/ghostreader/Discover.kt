@@ -1,36 +1,86 @@
+/*
+MIT License
+
+Copyright (c) 2026 Prajwal Chapagain
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+*/
 package com.korndog.ghostreader
 
-import android.content.Intent
-import android.content.ComponentName
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.*
+import org.json.JSONObject
+import java.net.URL
+import java.net.URLEncoder
+
+// Adapted from Prajwalch TorrentSearch InternetArchive provider (MIT).
+private data class ArchiveHit(val title:String,val magnet:String,val identifier:String)
+private suspend fun archiveSearch(query:String, audio:Boolean):List<ArchiveHit> = withContext(Dispatchers.IO) {
+ val term="title:("+query.replace(Regex("[^\\p{L}\\p{N} ]")," ")+") AND mediatype:"+(if(audio) "audio" else "texts")+" AND (licenseurl:* OR rights:publicdomain)"
+ val url="https://archive.org/advancedsearch.php?q="+URLEncoder.encode(term,"UTF-8")+"&fl[]=title&fl[]=identifier&fl[]=btih&rows=100&output=json"
+ val conn=URL(url).openConnection().apply { connectTimeout=15000; readTimeout=20000 }
+ val docs=JSONObject(conn.getInputStream().bufferedReader().use { it.readText() }).getJSONObject("response").getJSONArray("docs")
+ (0 until docs.length()).mapNotNull { i ->
+  val d=docs.getJSONObject(i)
+  val hash=d.optString("btih").trim()
+  if(!hash.matches(Regex("[a-fA-F0-9]{40}"))) null else ArchiveHit(d.optString("title"),"magnet:?xt=urn:btih:"+hash,d.optString("identifier"))
+ }
+}
 
 @Composable
 internal fun DiscoverScreen(onMagnet:(String)->Unit) {
- val context=LocalContext.current
- val clipboard=androidx.compose.ui.platform.LocalClipboardManager.current
+ var query by remember { mutableStateOf("") }
+ var audio by remember { mutableStateOf(false) }
+ var results by remember { mutableStateOf(emptyList<ArchiveHit>()) }
+ var busy by remember { mutableStateOf(false) }
  var message by remember { mutableStateOf("") }
- var magnet by remember { mutableStateOf("") }
- Column(Modifier.fillMaxSize().statusBarsPadding().padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+ val scope=rememberCoroutineScope()
+ Column(Modifier.fillMaxSize().statusBarsPadding().padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
   Text("Discover",style=MaterialTheme.typography.titleLarge)
-  Text("Search using your installed TorrentSearch app. Select an authorized torrent and open its magnet with GhostReader.")
-  Button(onClick={
-   try {
-    context.startActivity(Intent(Intent.ACTION_MAIN).apply {
-     component=ComponentName("com.prajwalch.torrentsearch","com.prajwalch.torrentsearch.ui.main.MainActivity")
-     addCategory(Intent.CATEGORY_LAUNCHER)
-     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    })
-    message=""
-   } catch(e:Exception) { message="Could not open TorrentSearch. Check that the official app is installed." }
-  },modifier=Modifier.fillMaxWidth()) { Text("Open TorrentSearch") }
-  OutlinedButton(onClick={magnet=clipboard.getText()?.text?.trim().orEmpty()},modifier=Modifier.fillMaxWidth()) { Text("Paste magnet from TorrentSearch") }
-  OutlinedTextField(value=magnet,onValueChange={magnet=it},label={Text("Magnet link")},modifier=Modifier.fillMaxWidth().height(112.dp),maxLines=3)
-  Button(enabled=magnet.startsWith("magnet:?xt=urn:btih:",true),onClick={onMagnet(magnet.trim())},modifier=Modifier.fillMaxWidth()) { Text("Review magnet in Downloads") }
-  if(message.isNotEmpty()) Text(message)
+  Text("Internet Archive • authorized downloads only")
+  OutlinedTextField(value=query,onValueChange={query=it},label={Text("Title or author")},singleLine=true,modifier=Modifier.fillMaxWidth())
+  Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+   FilterChip(selected=!audio,onClick={audio=false},label={Text("Books / comics")})
+   FilterChip(selected=audio,onClick={audio=true},label={Text("Audiobooks")})
+  }
+  Button(enabled=!busy && query.isNotBlank(),onClick={
+   val q=query.trim(); val a=audio
+   busy=true; results=emptyList(); message=""
+   scope.launch {
+    try { results=archiveSearch(q,a); if(results.isEmpty()) message="No matching torrent results." }
+    catch(e:CancellationException){throw e}
+    catch(e:Exception){message="Search failed: "+(e.message ?: "Network error")}
+    finally {busy=false}
+   }
+  },modifier=Modifier.fillMaxWidth()){Text(if(busy) "Searching..." else "Search")}
+  if(message.isNotBlank()) Text(message)
+  LazyColumn(Modifier.weight(1f)) {
+   items(results){hit ->
+    TextButton(onClick={onMagnet(hit.magnet)},modifier=Modifier.fillMaxWidth()){Text(hit.title)}
+   }
+  }
+  Text("Search adapted from Prajwalch TorrentSearch (MIT).",style=MaterialTheme.typography.bodySmall)
  }
 }
