@@ -19,9 +19,9 @@ private data class TorrentResult(val name:String,val hash:String,val size:Long,v
 private val purple=Color(0xFFB784FF)
 
 @Composable
-internal fun DiscoverScreen(onMagnet:(String)->Unit) {
+internal fun DiscoverScreen(onMagnet:(String, String)->Unit) {
  var query by remember { mutableStateOf("") }
- var category by remember { mutableStateOf("0") }
+ var category by remember { mutableStateOf("601") }
  var loading by remember { mutableStateOf(false) }
  var message by remember { mutableStateOf("Search the Pirate Bay index. Download only content you have permission to obtain.") }
  var results by remember { mutableStateOf<List<TorrentResult>>(emptyList()) }
@@ -50,11 +50,11 @@ internal fun DiscoverScreen(onMagnet:(String)->Unit) {
   finally { loading=false }
  }
  Column(Modifier.fillMaxSize().statusBarsPadding().padding(horizontal=16.dp, vertical=12.dp)) {
-  Text("Discover",style=MaterialTheme.typography.titleLarge,color=Color.White)
+  Text("Torrent Search",style=MaterialTheme.typography.titleLarge,color=Color.White)
   Spacer(Modifier.height(10.dp))
   OutlinedTextField(value=query,onValueChange={query=it},label={Text("Search Pirate Bay")},singleLine=true,modifier=Modifier.fillMaxWidth())
   Row(horizontalArrangement=Arrangement.spacedBy(5.dp)) {
-   listOf("All" to "0","Audio" to "102","Books" to "601","Comics" to "602").forEach { (label,code) ->
+   listOf("Books" to "601","Audio" to "102","Comics" to "602").forEach { (label,code) ->
     FilterChip(selected=category==code,onClick={category=code},label={Text(label)})
    }
   }
@@ -68,7 +68,7 @@ internal fun DiscoverScreen(onMagnet:(String)->Unit) {
       Text(item.name,color=Color.White)
       Text("${"%.1f".format(item.size/1048576.0)} MB • ${item.seeds} seeders • ${item.files} files",color=Color.LightGray,style=MaterialTheme.typography.bodySmall)
       TextButton(onClick={
-       onMagnet("magnet:?xt=urn:btih:${item.hash}&dn=${Uri.encode(item.name)}")
+       onMagnet("magnet:?xt=urn:btih:${item.hash}&dn=${Uri.encode(item.name)}", when(category) { "102" -> "audio"; "602" -> "comic"; else -> "epub" })
       }) { Text("Review magnet in Downloads",color=purple) }
      }
     }
