@@ -6,6 +6,10 @@ import org.libtorrent4j.SessionManager
 import org.libtorrent4j.TorrentFlags
 import org.libtorrent4j.TorrentHandle
 import java.io.File
+import org.libtorrent4j.SettingsPack
+import org.libtorrent4j.swig.settings_pack
+import java.net.Inet4Address
+import java.net.NetworkInterface
 
 private val fallbackTrackers = listOf(
  "udp://tracker.opentrackr.org:1337/announce",
@@ -30,6 +34,57 @@ class BookTorrentEngine(private val context: Context) {
  @Volatile private var session: SessionManager? = null
 
 
+        private val LISTEN_BIND_TIMEOUT_MS = 6_000L
+        private val LISTEN_PORT_BASE = 30_000
+        private val LISTEN_PORT_SPAN = 20_000
+        private val DHT_BOOTSTRAP =
+    private fun startSession(session: SessionManager) {
+        session.start()
+
+        val name = runCatching {
+            NetworkInterface.getNetworkInterfaces().toList()
+                .firstOrNull { it.isUp && !it.isLoopback && it.inetAddresses.toList().any { a -> a is Inet4Address } }
+                ?.name
+        }.getOrNull()
+        // The port is randomised per session because two Lumora installs (release + debug) can be
+        // on the same device, and a fixed one would make whichever bound second fail.
+        val port = LISTEN_PORT_BASE + (Math.random() * LISTEN_PORT_SPAN).toInt()
+        val interfaces = "0.0.0.0:$port,[::]:$port"
+
+        // Booleans go through setBoolean, not setInteger: libtorrent encodes the setting's type in
+        // its name bits and silently discards the wrong setter. Without announce_to_all_*,
+        // libtorrent announces to only one tracker per tier.
+        session.applySettings(
+            SettingsPack()
+                .setBoolean(settings_pack.bool_types.enable_dht.swigValue(), true)
+                .listenInterfaces(interfaces)
+                .setBoolean(settings_pack.bool_types.announce_to_all_trackers.swigValue(), true)
+                .setBoolean(settings_pack.bool_types.announce_to_all_tiers.swigValue(), true)
+                .setString(settings_pack.string_types.dht_bootstrap_nodes.swigValue(), DHT_BOOTSTRAP)
+                .setBoolean(settings_pack.bool_types.enable_lsd.swigValue(), true)
+                .setBoolean(settings_pack.bool_types.enable_upnp.swigValue(), true)
+                .setBoolean(settings_pack.bool_types.enable_natpmp.swigValue(), true)
+        )
+
+        // Block until sockets actually bind. If the wildcard form binds nothing (it has, on some
+        // devices), fall back to binding by interface name - a socket that still runs the DHT the
+        // peer injection depends on.
+        var fellBack = false
+        val deadline = System.currentTimeMillis() + LISTEN_BIND_TIMEOUT_MS
+        while (System.currentTimeMillis() < deadline) {
+            if (!runCatching { session.listenEndpoints() }.getOrNull().isNullOrEmpty()) break
+            if (!fellBack && name != null &&
+                System.currentTimeMillis() > deadline - LISTEN_BIND_TIMEOUT_MS / 2
+            ) {
+                fellBack = true
+                runCatching { session.applySettings(SettingsPack().listenInterfaces("$name:$port")) }
+            }
+            Thread.sleep(200)
+        }
+        runCatching { session.startDht() }
+    }
+
+
  /** Distinguish a missing torrent handle from peer discovery and metadata transfer. */
  private fun metadataStatus(handle: TorrentHandle?): String {
   if (handle == null || !handle.isValid) return "waiting for torrent session to register magnet"
@@ -50,7 +105,7 @@ class BookTorrentEngine(private val context: Context) {
   cancelled = false
   try {
    progress("Starting audiobook torrent with public tracker fallbacks...")
-   sm.start()
+   startSession(sm)
    val hash = AddTorrentParams.parseMagnetUri(magnet).infoHashes.best
    sm.download(withFallbackTrackers(magnet), work, TorrentFlags.AUTO_MANAGED.or_(TorrentFlags.UPDATE_SUBSCRIBE))
    var handle: TorrentHandle? = null
@@ -174,7 +229,7 @@ class BookTorrentEngine(private val context: Context) {
   session=sm
   try {
    progress("Finding comic torrent metadata...")
-   sm.start()
+   startSession(sm)
    val hash=AddTorrentParams.parseMagnetUri(magnet).infoHashes.best
    sm.download(withFallbackTrackers(magnet),work,TorrentFlags.AUTO_MANAGED.or_(TorrentFlags.UPDATE_SUBSCRIBE))
    var handle:TorrentHandle?=null
@@ -239,7 +294,7 @@ class BookTorrentEngine(private val context: Context) {
   cancelled = false
   try {
    progress("Starting torrent engine with public tracker fallbacks...")
-   sm.start()
+   startSession(sm)
    val hash = AddTorrentParams.parseMagnetUri(magnet).infoHashes.best
    sm.download(withFallbackTrackers(magnet), work, TorrentFlags.AUTO_MANAGED.or_(TorrentFlags.UPDATE_SUBSCRIBE))
    var handle: TorrentHandle? = null
