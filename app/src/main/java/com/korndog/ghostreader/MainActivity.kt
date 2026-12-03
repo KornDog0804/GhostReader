@@ -137,6 +137,7 @@ private fun GhostApp(incomingMagnet: String?, onMagnetConsumed: () -> Unit) {
  val uiHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
  var torrentEngine by remember { mutableStateOf<BookTorrentEngine?>(null) }
  var errorReport by remember { mutableStateOf<String?>(null) }
+ var backupIncludesAudio by remember { mutableStateOf(true) }
  fun downloadMagnet() {
   if (torrentBusy) return
   if (!magnet.trim().startsWith("magnet:?xt=urn:btih:", true)) {
@@ -192,7 +193,7 @@ private fun GhostApp(incomingMagnet: String?, onMagnetConsumed: () -> Unit) {
    backupPhase = "Saving"
    backupStatus = "Preparing backup..."
    backupWorker.execute {
-    val result = runCatching { LibraryBackup.export(ctx.applicationContext, uri) { percent, detail -> uiHandler.post { backupPercent = percent; backupStatus = detail } } }
+    val result = runCatching { LibraryBackup.export(ctx.applicationContext, uri, backupIncludesAudio) { percent, detail -> uiHandler.post { backupPercent = percent; backupStatus = detail } } }
     val info = runCatching {
      ctx.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
       if (c.moveToFirst()) (c.getString(0) ?: "GhostReader-Library.zip") to (if (c.isNull(1)) 0L else c.getLong(1)) else null
@@ -418,8 +419,11 @@ private fun GhostApp(incomingMagnet: String?, onMagnetConsumed: () -> Unit) {
        Text("SHARED LIBRARY  •  GOOGLE DRIVE", color = violet, fontWeight = FontWeight.Bold)
        Spacer(Modifier.height(8.dp))
        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton(enabled = !backupBusy, onClick = { backupExport.launch("GhostReader-Library.zip") }) { Text("Save library") }
+        OutlinedButton(enabled = !backupBusy, onClick = { backupIncludesAudio = true; backupExport.launch("GhostReader-Library.zip") }) { Text("Save library") }
         OutlinedButton(enabled = !backupBusy, onClick = { backupImport.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) }) { Text("Load library") }
+       }
+       Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(enabled = !backupBusy, onClick = { backupIncludesAudio = false; backupExport.launch("GhostReader-Books.zip") }) { Text("Save books only") }
        }
        Text("Choose Google Drive in the Android file picker to save or load a portable ZIP of ebooks, audiobooks and progress. Manual transfer for now; automatic sync is not enabled.", color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
        if (backupBusy) {

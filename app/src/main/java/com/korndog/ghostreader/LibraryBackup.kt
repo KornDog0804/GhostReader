@@ -13,12 +13,15 @@ internal object LibraryBackup {
  private const val LIMIT = 12L * 1024 * 1024 * 1024
  private const val MAX_BOOKS = 2000
 
- fun export(context: Context, destination: Uri, progress: (Int, String) -> Unit = { _, _ -> }): Int {
+ fun export(context: Context, destination: Uri, includeAudio: Boolean = true, progress: (Int, String) -> Unit = { _, _ -> }): Int {
   val shelf = File(context.filesDir, "books")
   val books = shelf.listFiles()?.filter { it.isFile && it.extension.equals("epub", true) } ?: emptyList()
-  val audio = File(context.filesDir, "audio").listFiles()?.filter { it.isFile && it.extension.lowercase() in setOf("m4b", "mp3", "m4a") } ?: emptyList()
+  val audio = if (!includeAudio) emptyList() else File(context.filesDir, "audio").listFiles()?.filter { it.isFile && it.extension.lowercase() in setOf("m4b", "mp3", "m4a") } ?: emptyList()
   val allFiles = audio + books
   val totalBytes = allFiles.sumOf { it.length().coerceAtLeast(0L) }.coerceAtLeast(1L)
+  // The ZIP is built in app cache before it is copied out, so it needs roughly its own size in free space.
+  val freeBytes = context.cacheDir.usableSpace
+  if (freeBytes < totalBytes + 50_000_000L) error("Not enough free phone storage: this backup needs about ${(totalBytes + 50_000_000L) / 1_000_000} MB free but only ${freeBytes / 1_000_000} MB is available." + (if (includeAudio) " Try Save books only, or free up space." else " Free up some space and try again."))
   var processed = 0L
   progress(0, "Preparing ${allFiles.size} files")
   fun writeFile(file: File, zip: ZipOutputStream) {
