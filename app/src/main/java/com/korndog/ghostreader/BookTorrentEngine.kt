@@ -42,7 +42,7 @@ class BookTorrentEngine(private val context: Context) {
  data class AudioOption(val index: Int, val name: String, val bytes: Long)
 
  /** Inspect magnet metadata, let the user select ONE authorized audiobook, then download it. */
- fun downloadAudio(magnet: String, shelf: File, progress: (String) -> Unit, choose: (List<AudioOption>) -> Int): File {
+ fun downloadAudio(magnet: String, shelf: File, progress: (String) -> Unit, choose: (List<AudioOption>) -> Set<Int>): File {
   require(magnet.startsWith("magnet:?xt=urn:btih:", true)) { "Paste a valid magnet URI" }
   val work = File(context.cacheDir, "ghostreader-audio-torrent").apply { mkdirs() }
   val sm = SessionManager()
@@ -72,10 +72,12 @@ class BookTorrentEngine(private val context: Context) {
    }.map { AudioOption(it, files.filePath(it), files.fileSize(it)) }
    if (options.isEmpty()) error("No M4B, MP3, or M4A audiobook files found")
    progress("Choose an audiobook to download")
-   val index = choose(options)
-   if (cancelled || index == -1) error("Download cancelled")
-   if (index == -2 && options.size > 1) return downloadAudioBatchFromHandle(th, info, files, options, shelf, work, progress)
-   val chosenIndex = if (index == -2 && options.size == 1) options.first().index else index
+   val indices = choose(options)
+    if (cancelled || indices.isEmpty()) error("Download cancelled")
+    val selectedOptions = options.filter { it.index in indices }
+    require(selectedOptions.size == indices.size) { "Invalid audiobook selection" }
+    if (selectedOptions.size > 1) return downloadAudioBatchFromHandle(th, info, files, selectedOptions, shelf, work, progress)
+    val chosenIndex = selectedOptions.single().index
    if (options.none { it.index == chosenIndex }) error("Invalid audiobook selection")
    val relative = files.filePath(chosenIndex)
    val safeName = File(relative).name.replace(Regex("[^a-zA-Z0-9._-]"), "_")
