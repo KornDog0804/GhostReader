@@ -138,9 +138,14 @@ class BookTorrentEngine(private val context: Context) {
    (first..last).toList()
   }.toSet()
   val deadline = System.currentTimeMillis() + 12 * 60 * 60_000L
+  var lastReady = -1
+  var lastProgress = System.currentTimeMillis()
   while (!cancelled && System.currentTimeMillis() < deadline) {
    val ready = pieces.count { th.havePiece(it) }
-   progress("Downloading complete audiobook: ${ready * 100 / pieces.size}% (${options.size} tracks)")
+   if (ready > lastReady) { lastReady = ready; lastProgress = System.currentTimeMillis() }
+   val stalled = (System.currentTimeMillis() - lastProgress) / 1000
+   val status = th.status()
+   progress("Downloading audiobook: ${ready * 100 / pieces.size}% (${options.size} tracks) • ${status.downloadRate() / 1024} KB/s • ${status.numPeers()} peers • ${status.numSeeds()} seeds" + if (stalled >= 60) " • No completed piece for ${stalled}s" else "")
    if (ready == pieces.size) break
    Thread.sleep(2000)
   }
