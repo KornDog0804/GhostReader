@@ -23,6 +23,7 @@ internal fun DiscoverScreen(onMagnet:(String)->Unit) {
     context.startActivity(Intent(Intent.ACTION_MAIN).apply {
      component=ComponentName("com.prajwalch.torrentsearch","com.prajwalch.torrentsearch.ui.main.MainActivity")
      addCategory(Intent.CATEGORY_LAUNCHER)
+     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     })
     message=""
    } catch(e:Exception) { message="Could not open TorrentSearch. Check that the official app is installed." }
