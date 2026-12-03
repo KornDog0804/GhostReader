@@ -118,7 +118,7 @@ private fun GhostApp(incomingMagnet: String?, onMagnetConsumed: () -> Unit) {
   }
  }
  var audioChoices by remember { mutableStateOf<List<BookTorrentEngine.AudioOption>>(emptyList()) }
- var audioSelection by remember { mutableStateOf<java.util.concurrent.CompletableFuture<Int>?>(null) }
+ var audioSelection by remember { mutableStateOf<java.util.concurrent.CompletableFuture<Set<Int>>?>(null) }
  var showTools by remember { mutableStateOf(false) }
  var backupBusy by remember { mutableStateOf(false) }
  var backupStatus by remember { mutableStateOf("") }
@@ -151,7 +151,7 @@ private fun GhostApp(incomingMagnet: String?, onMagnetConsumed: () -> Unit) {
     if (magnetMode == "audio") {
      val audioDir = File(ctx.filesDir, "audio").apply { mkdirs() }
      downloaded = engine.downloadAudio(magnet.trim(), audioDir, { status -> uiHandler.post { torrentStatus = status } }, { options ->
-      val selection = java.util.concurrent.CompletableFuture<Int>()
+      val selection = java.util.concurrent.CompletableFuture<Set<Int>>()
       uiHandler.post { audioChoices = options; audioSelection = selection }
       try { selection.get(10, java.util.concurrent.TimeUnit.MINUTES) } finally { uiHandler.post { audioSelection = null; audioChoices = emptyList() } }
      })
@@ -374,7 +374,7 @@ private fun GhostApp(incomingMagnet: String?, onMagnetConsumed: () -> Unit) {
         Text("Long magnet links scroll inside the box. Download only files you are authorized to obtain.", color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
          Button(enabled = !torrentBusy, onClick = { downloadMagnet() }) { Text(if (torrentBusy) "Downloading..." else if (magnetMode == "audio") "Find audiobooks" else if (magnetMode == "comic") "Download CBZ" else "Download EPUB") }
-         if (torrentBusy) OutlinedButton(onClick = { audioSelection?.complete(-1); torrentEngine?.cancel(); torrentStatus = "Cancelling..." }) { Text("Cancel") }
+         if (torrentBusy) OutlinedButton(onClick = { audioSelection?.complete(emptySet()); torrentEngine?.cancel(); torrentStatus = "Cancelling..." }) { Text("Cancel") }
         }
         Spacer(Modifier.height(8.dp))
         OutlinedButton(
@@ -458,19 +458,24 @@ private fun GhostApp(incomingMagnet: String?, onMagnetConsumed: () -> Unit) {
   }
  }
  if (audioSelection != null && audioChoices.isNotEmpty()) {
-  AlertDialog(onDismissRequest = { audioSelection?.complete(-1) }, title = { Text("Choose audiobook") }, text = {
-   Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState())) {
-    Text("Choose one track or download the complete audiobook. Full downloads need temporary storage.")
-    TextButton(onClick = { audioSelection?.complete(-2) }, modifier = Modifier.fillMaxWidth()) { Text("↓ Download all ${audioChoices.size} tracks • ${audioChoices.sumOf { it.bytes } / 1_000_000} MB", color = violet) }
-    audioChoices.forEach { option ->
-     TextButton(onClick = { audioSelection?.complete(option.index) }, modifier = Modifier.fillMaxWidth()) {
-      Text("${option.name.substringAfterLast('/')}  •  ${option.bytes / 1_000_000} MB", maxLines = 2)
+   var checked by remember(audioChoices) { mutableStateOf(emptySet<Int>()) }
+   val bytes = audioChoices.filter { it.index in checked }.sumOf { it.bytes }
+   AlertDialog(onDismissRequest = { audioSelection?.complete(emptySet()) }, title = { Text("Choose audiobook sections") }, text = {
+    Column {
+     TextButton(onClick = { checked = if (checked.size == audioChoices.size) emptySet() else audioChoices.map { it.index }.toSet() }) { Text(if (checked.size == audioChoices.size) "Clear all" else "Select all") }
+     Text("${checked.size} selected • ${bytes / 1_000_000} MB")
+     Column(Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState())) {
+      audioChoices.forEach { option ->
+       Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+        androidx.compose.material3.Checkbox(checked = option.index in checked, onCheckedChange = { enabled -> checked = if (enabled) checked + option.index else checked - option.index })
+        Text("${option.name.substringAfterLast('/')} • ${option.bytes / 1_000_000} MB")
+       }
+      }
      }
     }
-   }
-  }, confirmButton = { TextButton(onClick = { audioSelection?.complete(-1) }) { Text("Cancel") } })
- }
- if (deleteAudioCandidate != null) {
+   }, confirmButton = { TextButton(enabled = checked.isNotEmpty(), onClick = { audioSelection?.complete(checked) }) { Text("Download selected") } }, dismissButton = { TextButton(onClick = { audioSelection?.complete(emptySet()) }) { Text("Cancel") } })
+  }
+  if (deleteAudioCandidate != null) {
   val file = deleteAudioCandidate!!
   AlertDialog(
    onDismissRequest = { deleteAudioCandidate = null },
