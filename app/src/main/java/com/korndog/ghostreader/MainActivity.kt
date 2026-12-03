@@ -136,6 +136,7 @@ private fun GhostApp(incomingMagnet: String?, onMagnetConsumed: () -> Unit) {
  val backupWorker = remember { java.util.concurrent.Executors.newSingleThreadExecutor() }
  val uiHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
  var torrentEngine by remember { mutableStateOf<BookTorrentEngine?>(null) }
+ var errorReport by remember { mutableStateOf<String?>(null) }
  fun downloadMagnet() {
   if (torrentBusy) return
   if (!magnet.trim().startsWith("magnet:?xt=urn:btih:", true)) {
@@ -173,7 +174,10 @@ private fun GhostApp(incomingMagnet: String?, onMagnetConsumed: () -> Unit) {
     }
    } catch (e: Exception) {
     downloaded?.delete()
+    val report = (e as? BookTorrentEngine.TorrentFinalizeException)?.report
+     ?: ("GhostReader download report\nMode: $magnetMode\nError: ${e.javaClass.simpleName}: ${e.message}\n" + android.util.Log.getStackTraceString(e).lines().take(14).joinToString("\n"))
     uiHandler.post {
+     errorReport = report
      error = e.message ?: "Torrent download failed"
      torrentBusy = false
      torrentEngine = null
@@ -506,7 +510,20 @@ private fun GhostApp(incomingMagnet: String?, onMagnetConsumed: () -> Unit) {
    dismissButton = { TextButton(onClick = { deleteCandidate = null }) { Text("Cancel") } }
   )
  }
- if (error != null) AlertDialog(onDismissRequest = { error = null }, title = { Text("GhostReader") }, text = { Text(error!!) }, confirmButton = { TextButton(onClick = { error = null }) { Text("OK") } })
+ if (error != null) AlertDialog(
+  onDismissRequest = { error = null; errorReport = null },
+  title = { Text("GhostReader") },
+  text = { Text(error!!) },
+  confirmButton = { TextButton(onClick = { error = null; errorReport = null }) { Text("OK") } },
+  dismissButton = {
+   val report = errorReport
+   if (report != null) TextButton(onClick = {
+    val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+    cm.setPrimaryClip(android.content.ClipData.newPlainText("GhostReader error report", report))
+    android.widget.Toast.makeText(ctx, "Error report copied", android.widget.Toast.LENGTH_SHORT).show()
+   }) { Text("Copy error report") }
+  }
+ )
 }
 
 internal data class ShelfAudioMetadata(val title: String, val author: String, val cover: android.graphics.Bitmap?, val durationMs: Long)

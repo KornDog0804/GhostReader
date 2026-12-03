@@ -66,3 +66,16 @@ jobs:
           sha256sum GhostReader-signed.apk > SHA256SUMS.txt
           TAG="prajwalch-search-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           gh release create "$TAG" GhostReader-signed.apk SHA256SUMS.txt --prerelease --target "$GITHUB_SHA" --title "Feature test build (signed)" --notes "Signed release build from $GITHUB_REF_NAME at $GITHUB_SHA."
+      - name: Publish uniquely tagged signed build (feature branches only)
+        if: ${{ github.ref != 'refs/heads/main' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="ghostreader-${GITHUB_RUN_NUMBER}-${GITHUB_SHA::7}"
+          cp app/build/outputs/apk/release/app-release.apk GhostReader.apk
+          APKSIGNER="$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)"
+          "$APKSIGNER" verify --print-certs GhostReader.apk | tee signer.txt
+          CERT="$(grep -m1 'certificate SHA-256 digest' signer.txt | awk '{print $NF}')"
+          sha256sum GhostReader.apk > GhostReader.apk.sha256
+          gh release create "$TAG" GhostReader.apk GhostReader.apk.sha256 --target "$GITHUB_SHA" --title "GhostReader $TAG (signed)" --notes "Signed release build from $GITHUB_REF_NAME at $GITHUB_SHA. Signer certificate SHA-256: $CERT"
