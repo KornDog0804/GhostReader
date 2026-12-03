@@ -29,7 +29,7 @@ internal fun DiscoverScreen(onMagnet:(String)->Unit) {
    } catch(e:Exception) { message="Could not open TorrentSearch. Check that the official app is installed." }
   },modifier=Modifier.fillMaxWidth()) { Text("Open TorrentSearch") }
   OutlinedButton(onClick={magnet=clipboard.getText()?.text?.trim().orEmpty()},modifier=Modifier.fillMaxWidth()) { Text("Paste magnet from TorrentSearch") }
-  OutlinedTextField(value=magnet,onValueChange={magnet=it},label={Text("Magnet link")},modifier=Modifier.fillMaxWidth())
+  OutlinedTextField(value=magnet,onValueChange={magnet=it},label={Text("Magnet link")},modifier=Modifier.fillMaxWidth().height(112.dp),maxLines=3)
   Button(enabled=magnet.startsWith("magnet:?xt=urn:btih:",true),onClick={onMagnet(magnet.trim())},modifier=Modifier.fillMaxWidth()) { Text("Review magnet in Downloads") }
   if(message.isNotEmpty()) Text(message)
  }
