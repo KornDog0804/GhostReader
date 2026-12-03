@@ -64,5 +64,5 @@ jobs:
         run: |
           cp app/build/outputs/apk/release/app-release.apk GhostReader-signed.apk
           sha256sum GhostReader-signed.apk > SHA256SUMS.txt
-          gh release delete feature-test-latest --yes --cleanup-tag || true
-          gh release create feature-test-latest GhostReader-signed.apk SHA256SUMS.txt --prerelease --target "$GITHUB_SHA" --title "Feature test build (signed)" --notes "Signed release build from $GITHUB_REF_NAME at $GITHUB_SHA."
+          gh release delete prajwalch-search-latest --yes --cleanup-tag || true
+          gh release create prajwalch-search-latest GhostReader-signed.apk SHA256SUMS.txt --prerelease --target "$GITHUB_SHA" --title "Feature test build (signed)" --notes "Signed release build from $GITHUB_REF_NAME at $GITHUB_SHA."
