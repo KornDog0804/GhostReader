@@ -66,8 +66,13 @@ class MainActivity : ComponentActivity() {
   acceptMagnet(intent)
  }
  private fun acceptMagnet(intent: Intent?) {
-  val uri = intent?.data
-  if (intent?.action == Intent.ACTION_VIEW && uri?.scheme.equals("magnet", true) && uri.toString().startsWith("magnet:?xt=urn:btih:", true)) incomingMagnet.value = uri.toString()
+  val raw = when (intent?.action) {
+   Intent.ACTION_VIEW -> intent.dataString
+   Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)
+   else -> null
+  }
+  val candidate = raw?.trim()?.let { Regex("magnet:\\?[^\\s<>]+", RegexOption.IGNORE_CASE).find(it)?.value }
+  if (candidate != null && runCatching { org.libtorrent4j.AddTorrentParams.parseMagnetUri(candidate) }.isSuccess) incomingMagnet.value = candidate
  }
  override fun onCreate(savedInstanceState: Bundle?) {
   super.onCreate(savedInstanceState)
@@ -108,7 +113,7 @@ private fun GhostApp(incomingMagnet: String?, onMagnetConsumed: () -> Unit) {
  LaunchedEffect(incomingMagnet) {
   if (!incomingMagnet.isNullOrBlank()) {
    magnet = incomingMagnet
-   magnetMode = "audio"
+   magnetMode = "epub"
    showMagnet = true
    showHome = false
    tab = 1
@@ -138,36 +143,38 @@ private fun GhostApp(incomingMagnet: String?, onMagnetConsumed: () -> Unit) {
  var torrentEngine by remember { mutableStateOf<BookTorrentEngine?>(null) }
  fun downloadMagnet() {
   if (torrentBusy) return
-  if (!magnet.trim().startsWith("magnet:?xt=urn:btih:", true)) {
+  if (!magnet.trim().startsWith("magnet:?", true) || runCatching { org.libtorrent4j.AddTorrentParams.parseMagnetUri(magnet.trim()) }.isFailure) {
    error = "Paste a complete magnet link, not an EPUB filename"
    return
   }
+  val requestedMagnet = magnet.trim()
+  val requestedMode = magnetMode
   torrentBusy = true
   val engine = BookTorrentEngine(ctx.applicationContext)
   torrentEngine = engine
   torrentWorker.execute {
    var downloaded: File? = null
    try {
-    if (magnetMode == "audio") {
+    if (requestedMode == "audio") {
      val audioDir = File(ctx.filesDir, "audio").apply { mkdirs() }
-     downloaded = engine.downloadAudio(magnet.trim(), audioDir, { status -> uiHandler.post { torrentStatus = status } }, { options ->
+     downloaded = engine.downloadAudio(requestedMagnet, audioDir, { status -> uiHandler.post { torrentStatus = status } }, { options ->
       val selection = java.util.concurrent.CompletableFuture<Int>()
       uiHandler.post { audioChoices = options; audioSelection = selection }
       try { selection.get(10, java.util.concurrent.TimeUnit.MINUTES) } finally { uiHandler.post { audioSelection = null; audioChoices = emptyList() } }
      })
-    } else if (magnetMode == "comic") {
+    } else if (requestedMode == "comic") {
      val comicDir = File(ctx.filesDir, "comics").apply { mkdirs() }
-     downloaded = engine.downloadComic(magnet.trim(), comicDir) { status -> uiHandler.post { torrentStatus = status } }
+     downloaded = engine.downloadComic(requestedMagnet, comicDir) { status -> uiHandler.post { torrentStatus = status } }
      validateComic(downloaded!!)
     } else {
-     downloaded = engine.download(magnet.trim(), shelf) { status -> uiHandler.post { torrentStatus = status } }
+     downloaded = engine.download(requestedMagnet, shelf) { status -> uiHandler.post { torrentStatus = status } }
      parseEpub(downloaded!!)
     }
     uiHandler.post {
      books = scanBooks(shelf)
      comics = scanComics(File(ctx.filesDir, "comics"))
      audioFiles = scanAudioFiles(File(ctx.filesDir, "audio"))
-     torrentStatus = when(magnetMode) { "audio" -> "Audiobook added to your shelf"; "comic" -> "CBZ comic added to your library"; else -> "EPUB downloaded and added to your shelf" }
+     torrentStatus = when(requestedMode) { "audio" -> "Audiobook added to your shelf"; "comic" -> "CBZ comic added to your library"; else -> "EPUB downloaded and added to your shelf" }
      torrentBusy = false
      torrentEngine = null
     }
@@ -358,19 +365,6 @@ private fun GhostApp(incomingMagnet: String?, onMagnetConsumed: () -> Unit) {
          if (torrentBusy) OutlinedButton(onClick = { audioSelection?.complete(-1); torrentEngine?.cancel(); torrentStatus = "Cancelling..." }) { Text("Cancel") }
         }
         Spacer(Modifier.height(8.dp))
-        OutlinedButton(
-         enabled = !torrentBusy && magnet.trim().startsWith("magnet:?xt=urn:btih:", true),
-         onClick = {
-          try {
-           val intent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(magnet.trim()))
-           ctx.startActivity(Intent.createChooser(intent, "Open magnet with torrent app"))
-          } catch (e: Exception) {
-           error = "No torrent app available for magnet links: ${e.message}"
-          }
-         },
-         modifier = Modifier.fillMaxWidth()
-        ) { Text("Open magnet in LibreTorrent") }
-        Text("When the authorized download finishes in LibreTorrent, use Import EPUB, audiobook, PDF, or CBZ above and choose the saved file from Downloads.", color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
         if (torrentStatus.isNotBlank()) Text(torrentStatus, color = Color.LightGray)
        }
       }
