@@ -18,7 +18,7 @@ private val fallbackTrackers = listOf(
 private fun withFallbackTrackers(magnet: String): String {
  val existing = magnet.substringAfter('?', "").split('&')
   .filter { it.startsWith("tr=", ignoreCase = true) }
-  .map { java.net.URLDecoder.decode(it.substringAfter('='), "UTF-8") }
+  .mapNotNull { runCatching { java.net.URLDecoder.decode(it.substringAfter('='), "UTF-8") }.getOrNull() }
   .toSet()
  return magnet + fallbackTrackers.filterNot { it in existing }
   .joinToString("") { "&tr=" + android.net.Uri.encode(it) }
@@ -43,16 +43,16 @@ class BookTorrentEngine(private val context: Context) {
 
  /** Inspect magnet metadata, let the user select ONE authorized audiobook, then download it. */
  fun downloadAudio(magnet: String, shelf: File, progress: (String) -> Unit, choose: (List<AudioOption>) -> Int): File {
-  require(magnet.startsWith("magnet:?xt=urn:btih:", true)) { "Paste a valid magnet URI" }
-  val work = File(context.cacheDir, "ghostreader-audio-torrent").apply { mkdirs() }
+  require(magnet.trim().startsWith("magnet:?", true)) { "Paste a valid magnet URI" }
+  val work = java.nio.file.Files.createTempDirectory(context.cacheDir.toPath(), "ghostreader-audio-torrent-").toFile()
   val sm = SessionManager()
   session = sm
   cancelled = false
   try {
    progress("Starting audiobook torrent with public tracker fallbacks...")
    sm.start()
-   val hash = AddTorrentParams.parseMagnetUri(magnet).infoHashes.best
-   sm.download(withFallbackTrackers(magnet), work, TorrentFlags.AUTO_MANAGED.or_(TorrentFlags.UPDATE_SUBSCRIBE))
+   val hash = AddTorrentParams.parseMagnetUri(magnet.trim()).infoHashes.best
+   sm.download(withFallbackTrackers(magnet.trim()), work, TorrentFlags.AUTO_MANAGED.or_(TorrentFlags.UPDATE_SUBSCRIBE))
    var handle: TorrentHandle? = null
    val metadataDeadline = System.currentTimeMillis() + 120_000L
    while (!cancelled && System.currentTimeMillis() < metadataDeadline) {
@@ -81,7 +81,7 @@ class BookTorrentEngine(private val context: Context) {
    val safeName = File(relative).name.replace(Regex("[^a-zA-Z0-9._-]"), "_")
    val size = files.fileSize(chosenIndex)
    val free = shelf.usableSpace
-   if (free < size + 100_000_000L) error("Not enough phone storage: need ${size / 1_000_000} MB plus free space")
+   if (free < size * 2 + 100_000_000L) error("Not enough phone storage: need ${size / 1_000_000} MB plus free space")
    th.prioritizeFiles(Array(info.numFiles()) { if (it == chosenIndex) org.libtorrent4j.Priority.DEFAULT else org.libtorrent4j.Priority.IGNORE })
    th.resume()
    val offset = files.fileOffset(chosenIndex)
@@ -161,15 +161,16 @@ class BookTorrentEngine(private val context: Context) {
 
  /** Download one CBZ comic from an authorized torrent, without fetching unrelated files. */
  fun downloadComic(magnet:String, shelf:File, progress:(String)->Unit):File {
-  require(magnet.startsWith("magnet:?xt=urn:btih:",true)) { "Paste a valid magnet URI" }
-  val work=File(context.cacheDir,"ghostreader-comic-torrent").apply { mkdirs() }
+  require(magnet.trim().startsWith("magnet:?", true)) { "Paste a valid magnet URI" }
+  val work=java.nio.file.Files.createTempDirectory(context.cacheDir.toPath(), "ghostreader-comic-torrent-").toFile()
   val sm=SessionManager()
   session=sm
+  cancelled=false
   try {
    progress("Finding comic torrent metadata...")
    sm.start()
-   val hash=AddTorrentParams.parseMagnetUri(magnet).infoHashes.best
-   sm.download(withFallbackTrackers(magnet),work,TorrentFlags.AUTO_MANAGED.or_(TorrentFlags.UPDATE_SUBSCRIBE))
+   val hash=AddTorrentParams.parseMagnetUri(magnet.trim()).infoHashes.best
+   sm.download(withFallbackTrackers(magnet.trim()),work,TorrentFlags.AUTO_MANAGED.or_(TorrentFlags.UPDATE_SUBSCRIBE))
    var handle:TorrentHandle?=null
    val deadline=System.currentTimeMillis()+120_000L
    while(!cancelled && System.currentTimeMillis()<deadline) {
@@ -220,21 +221,20 @@ class BookTorrentEngine(private val context: Context) {
 
  fun cancel() {
   cancelled = true
-  runCatching { session?.stop() }
  }
 
  /** Blocking; caller must run off the UI thread. */
  fun download(magnet: String, shelf: File, progress: (String) -> Unit): File {
-  require(magnet.startsWith("magnet:?xt=urn:btih:", true)) { "Paste a valid magnet URI" }
-  val work = File(context.cacheDir, "ghostreader-torrent").apply { mkdirs() }
+  require(magnet.trim().startsWith("magnet:?", true)) { "Paste a valid magnet URI" }
+  val work = java.nio.file.Files.createTempDirectory(context.cacheDir.toPath(), "ghostreader-torrent-").toFile()
   val sm = SessionManager()
   session = sm
   cancelled = false
   try {
    progress("Starting torrent engine with public tracker fallbacks...")
    sm.start()
-   val hash = AddTorrentParams.parseMagnetUri(magnet).infoHashes.best
-   sm.download(withFallbackTrackers(magnet), work, TorrentFlags.AUTO_MANAGED.or_(TorrentFlags.UPDATE_SUBSCRIBE))
+   val hash = AddTorrentParams.parseMagnetUri(magnet.trim()).infoHashes.best
+   sm.download(withFallbackTrackers(magnet.trim()), work, TorrentFlags.AUTO_MANAGED.or_(TorrentFlags.UPDATE_SUBSCRIBE))
    var handle: TorrentHandle? = null
    val metadataDeadline = System.currentTimeMillis() + 120_000L
    while (!cancelled && System.currentTimeMillis() < metadataDeadline) {
@@ -256,6 +256,7 @@ class BookTorrentEngine(private val context: Context) {
    val index = matches.first()
    val relative = files.filePath(index)
    val safeName = File(relative).name.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+   require(shelf.usableSpace > files.fileSize(index) * 2 + 100_000_000L) { "Not enough storage for book download" }
    progress("Downloading $safeName...")
    // Select EPUB only; unrelated torrent files should not be downloaded.
    th.prioritizeFiles(Array(info.numFiles()) { if (it == index) org.libtorrent4j.Priority.DEFAULT else org.libtorrent4j.Priority.IGNORE })
