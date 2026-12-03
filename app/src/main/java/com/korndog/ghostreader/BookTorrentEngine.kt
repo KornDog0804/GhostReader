@@ -37,7 +37,7 @@ class BookTorrentEngine(private val context: Context) {
         private val LISTEN_BIND_TIMEOUT_MS = 6_000L
         private val LISTEN_PORT_BASE = 30_000
         private val LISTEN_PORT_SPAN = 20_000
-        private val DHT_BOOTSTRAP =
+        private val DHT_BOOTSTRAP = "dht.libtorrent.org:25401,router.bittorrent.com:6881," +
     private fun startSession(session: SessionManager) {
         session.start()
 
