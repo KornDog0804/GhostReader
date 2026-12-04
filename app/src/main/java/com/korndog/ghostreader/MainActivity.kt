@@ -138,6 +138,17 @@ private fun GhostApp(incomingMagnet: String?, onMagnetConsumed: () -> Unit) {
  var torrentEngine by remember { mutableStateOf<BookTorrentEngine?>(null) }
  var errorReport by remember { mutableStateOf<String?>(null) }
  var backupIncludesAudio by remember { mutableStateOf(true) }
+ var storageText by remember { mutableStateOf("Checking storage...") }
+ var storageNote by remember { mutableStateOf("") }
+ var storageBusy by remember { mutableStateOf(false) }
+ var storageLimitMb by remember { mutableStateOf(StorageCleaner.limitMb(ctx)) }
+ fun refreshStorage() {
+  Thread {
+   val u = StorageCleaner.usage(ctx.applicationContext)
+   uiHandler.post { storageText = "Temporary cache: " + StorageCleaner.fmt(u.cacheBytes) + "  •  Unfinished downloads: " + StorageCleaner.fmt(u.incompleteBytes) + "  •  Your library (never cleaned): " + StorageCleaner.fmt(u.libraryBytes) }
+  }.start()
+ }
+ LaunchedEffect(Unit) { torrentWorker.execute { runCatching { StorageCleaner.autoClean(ctx.applicationContext) }; refreshStorage() } }
  fun downloadMagnet() {
   if (torrentBusy) return
   if (!magnet.trim().startsWith("magnet:?xt=urn:btih:", true)) {
@@ -184,6 +195,9 @@ private fun GhostApp(incomingMagnet: String?, onMagnetConsumed: () -> Unit) {
      torrentEngine = null
     }
    }
+   // After every download (success or failure): remove leftovers and enforce the temp-storage limit.
+   runCatching { StorageCleaner.autoClean(ctx.applicationContext) }
+   refreshStorage()
   }
  }
  val backupExport = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
@@ -415,6 +429,30 @@ private fun GhostApp(incomingMagnet: String?, onMagnetConsumed: () -> Unit) {
        }) { Text(if (syncBusy) "Syncing…" else "Save & sync") }
        Text(syncStatus, color = violet, style = MaterialTheme.typography.bodySmall)
        Text("Keeps ebooks, PDFs and comics the same on every device using your own Cloudflare. Audiobooks and reading progress are not synced yet. Nothing on this phone is ever deleted by sync.", color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
+       Spacer(Modifier.height(24.dp))
+       Text("STORAGE  •  TEMPORARY FILES", color = violet, fontWeight = FontWeight.Bold)
+       Spacer(Modifier.height(8.dp))
+       Text(storageText, color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
+       Spacer(Modifier.height(8.dp))
+       Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(enabled = !torrentBusy && !backupBusy && !storageBusy, onClick = {
+         storageBusy = true
+         storageNote = "Cleaning..."
+         torrentWorker.execute {
+          val freed = runCatching { StorageCleaner.cleanNow(ctx.applicationContext) }.getOrDefault(0L)
+          uiHandler.post { storageBusy = false; storageNote = "Freed " + StorageCleaner.fmt(freed) }
+          refreshStorage()
+         }
+        }) { Text("Clean up temporary files") }
+       }
+       Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(enabled = !torrentBusy, onClick = {
+         storageLimitMb = StorageCleaner.nextLimit(ctx.applicationContext)
+         torrentWorker.execute { runCatching { StorageCleaner.autoClean(ctx.applicationContext) }; refreshStorage() }
+        }) { Text("Temporary storage limit: " + (storageLimitMb / 1000) + " GB") }
+       }
+       if (storageNote.isNotBlank()) Text(storageNote, color = violet, style = MaterialTheme.typography.bodySmall)
+       Text("Safe cleanup removes only temporary cache and unfinished download data. Your books, audiobooks, comics, bookmarks and reading progress are never touched. Leftovers are also cleaned automatically after downloads and when the app starts.", color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
        Spacer(Modifier.height(24.dp))
        Text("SHARED LIBRARY  •  GOOGLE DRIVE", color = violet, fontWeight = FontWeight.Bold)
        Spacer(Modifier.height(8.dp))
