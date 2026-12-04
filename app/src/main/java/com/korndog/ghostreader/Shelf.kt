@@ -401,14 +401,34 @@ private fun comicFirstPageCover(file: File): Bitmap? = ZipFile(file).use { zip -
 }
 
 /** Audiobooks with a saved spot, most recently listened first, so you can pick up where you left off. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ContinueRow(entries: List<ShelfEntry>, onOpen: (ShelfEntry) -> Unit, accent: Color) {
     val prefs = androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("reading", android.content.Context.MODE_PRIVATE)
+    // Bumped when a card is hidden so the row recomposes. Hiding only writes "audiohide_<name>"; the saved spot and sync keys are untouched.
+    var hideTick by remember { mutableStateOf(0) }
+    var confirmHide by remember { mutableStateOf<ShelfEntry?>(null) }
     val resumable = entries.filter { it.audio != null }
         .map { it to prefs.getInt("audio_" + it.audio!!.name, 0) }
         .filter { it.second > 10_000 }
+        .filter { hideTick >= 0 && prefs.getLong("audiots_" + it.first.audio!!.name, 0L) > prefs.getLong("audiohide_" + it.first.audio!!.name, 0L) }
         .sortedByDescending { prefs.getLong("audiots_" + it.first.audio!!.name, 0L) }
         .take(4)
+    confirmHide?.let { e ->
+        AlertDialog(
+            onDismissRequest = { confirmHide = null },
+            title = { Text("Remove from Continue listening?") },
+            text = { Text("\"${e.title}\" stays in your library and keeps your place. It will show up here again if you listen to it.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    prefs.edit().putLong("audiohide_" + e.audio!!.name, System.currentTimeMillis()).apply()
+                    hideTick++
+                    confirmHide = null
+                }) { Text("Remove") }
+            },
+            dismissButton = { TextButton(onClick = { confirmHide = null }) { Text("Cancel") } }
+        )
+    }
     if (resumable.isEmpty()) return
     Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
         Text("Continue listening", color = Color.White, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
@@ -416,7 +436,7 @@ private fun ContinueRow(entries: List<ShelfEntry>, onOpen: (ShelfEntry) -> Unit,
             resumable.forEach { (entry, pos) ->
                 val t = pos / 1000
                 Column(
-                    Modifier.clip(RoundedCornerShape(12.dp)).background(Color(0xFF1B1530)).clickable { onOpen(entry) }
+                    Modifier.clip(RoundedCornerShape(12.dp)).background(Color(0xFF1B1530)).combinedClickable(onClick = { onOpen(entry) }, onLongClick = { confirmHide = entry })
                         .padding(horizontal = 14.dp, vertical = 10.dp).widthIn(max = 230.dp)
                 ) {
                     Text(entry.title, color = Color.White, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
