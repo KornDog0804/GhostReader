@@ -11,6 +11,13 @@ import androidx.compose.ui.platform.LocalContext
 import android.os.Handler
 import android.os.Looper
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -145,113 +152,169 @@ internal fun AudioBookPlayer(file: File, savedPosition: Int, onProgress: (Int) -
    player = null
   }
  }
- val ink = Color(0xFF101017)
- val muted = Color(0xFFB1ACBD)
- val surface = Color(0xFF1D1B27)
- val outline = Color(0xFF363340)
+ val p = ghostLook.palette
  val fraction = if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
+ // One small sample of the actual cover provides a subtle ambient tint. No new image loads.
+ val ambient = remember(coverArt, p.id) {
+  runCatching {
+   if (coverArt == null) p.raised else {
+    val pixel = coverArt.getPixel(coverArt.width / 2, coverArt.height / 3)
+    lerp(p.raised, Color(pixel), 0.16f)
+   }
+  }.getOrDefault(p.raised)
+ }
+ var detailsOpen by remember(file.absolutePath) { mutableStateOf(false) }
+ var marksOpen by remember(file.absolutePath) { mutableStateOf(false) }
+ val markPrefs = remember { context.getSharedPreferences("ghostreader_audio_bookmarks_v1", 0) }
+ val markKey = remember(file.absolutePath) {
+  java.security.MessageDigest.getInstance("SHA-256").digest(file.absolutePath.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
+ }
+ var marks by remember(markKey) {
+  mutableStateOf(markPrefs.getString(markKey, "").orEmpty().split(",").mapNotNull { it.toIntOrNull() }.filter { it >= 0 }.distinct().sorted())
+ }
+ fun saveMarks(values: List<Int>) {
+  marks = values.distinct().sorted()
+  markPrefs.edit().putString(markKey, marks.joinToString(",")).apply()
+ }
  Column(
-  Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+  Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(p.bg, ambient, p.bg, p.bg))).verticalScroll(rememberScrollState()),
   horizontalAlignment = Alignment.CenterHorizontally
  ) {
-  Column(Modifier.widthIn(max = 480.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+  Column(Modifier.widthIn(max = 510.dp).fillMaxWidth().padding(horizontal = 22.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-    TextButton(onClick = onClose, contentPadding = PaddingValues(horizontal = 0.dp, vertical = 6.dp)) {
-     Text("‹  Library", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+    Row(Modifier.heightIn(min = 45.dp).clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClick = onClose).padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+     GhostIcon(GhostGlyph.BACK, p.text, 21.dp)
+     Spacer(Modifier.width(7.dp))
+     Text("Library", color = p.text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
     }
-    Text("Now listening", color = muted, style = MaterialTheme.typography.labelLarge)
+    Text("Now listening", color = p.accent, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
    }
    Spacer(Modifier.height(12.dp))
    Box(
-    Modifier.widthIn(max = 340.dp).fillMaxWidth(0.92f).aspectRatio(1f)
-     .clip(RoundedCornerShape(14.dp)).background(surface),
+    Modifier.widthIn(max = 345.dp).fillMaxWidth().aspectRatio(1f)
+     .clip(RoundedCornerShape(13.dp)).background(p.surface)
+     .border(1.dp, p.accent.copy(alpha = .65f), RoundedCornerShape(13.dp)),
     contentAlignment = Alignment.Center
    ) {
     if (coverArt != null) Image(coverArt.asImageBitmap(), contentDescription = "Audiobook cover", contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
     else Column(horizontalAlignment = Alignment.CenterHorizontally) {
-     Text("GHOSTREADER", color = purple, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+     GhostIcon(GhostGlyph.LIBRARY, p.accent, 54.dp, "audio")
      Spacer(Modifier.height(12.dp))
-     Text("Audiobook", color = muted, style = MaterialTheme.typography.bodyMedium)
+     Text("Audiobook", color = p.muted, style = MaterialTheme.typography.titleMedium)
     }
    }
-   Spacer(Modifier.height(23.dp))
-   Text(displayTitle, color = Color.White, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis)
+   Spacer(Modifier.height(20.dp))
+   Text(displayTitle, color = p.text, fontSize = 24.sp, lineHeight = 29.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis)
    if (displayAuthor.isNotBlank() && displayAuthor != "YOUR AUDIOBOOK") {
     Spacer(Modifier.height(5.dp))
-    Text(displayAuthor, color = muted, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    Text(displayAuthor, color = p.muted, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
    }
-   Spacer(Modifier.height(20.dp))
+   if (duration > 0) {
+    Spacer(Modifier.height(11.dp))
+    Text("${(fraction * 100).toInt()}% complete", color = p.accent, style = MaterialTheme.typography.labelLarge)
+   }
+   Spacer(Modifier.height(7.dp))
    if (failure != null) Text("Playback error: $failure", color = Color(0xFFFF9999))
-   Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-    Text("Progress", color = muted, style = MaterialTheme.typography.labelMedium)
-    if (duration > 0) Text("${(fraction * 100).toInt()}% complete", color = purple, style = MaterialTheme.typography.labelMedium)
-   }
    Slider(
     value = position.toFloat().coerceIn(0f, duration.coerceAtLeast(1).toFloat()),
     onValueChange = { position = it.toInt() },
     onValueChangeFinished = { player?.seekTo(position.toLong()); onProgress(position) },
     valueRange = 0f..duration.coerceAtLeast(1).toFloat(),
     enabled = player != null && duration > 0,
-    colors = SliderDefaults.colors(thumbColor = purple, activeTrackColor = purple, inactiveTrackColor = outline),
+    colors = SliderDefaults.colors(thumbColor = p.accent, activeTrackColor = p.accent, inactiveTrackColor = p.line),
     modifier = Modifier.fillMaxWidth()
    )
    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-    Text(formatAudioTime(position), color = Color.White, style = MaterialTheme.typography.bodySmall)
-    Text("-" + formatAudioTime((duration - position).coerceAtLeast(0)), color = muted, style = MaterialTheme.typography.bodySmall)
+    Text(formatAudioTime(position), color = p.text, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+    Text("-" + formatAudioTime((duration - position).coerceAtLeast(0)), color = p.muted, style = MaterialTheme.typography.bodySmall)
    }
-   Spacer(Modifier.height(22.dp))
+   Spacer(Modifier.height(18.dp))
    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceEvenly) {
-    OutlinedButton(
-     modifier = Modifier.size(60.dp).semantics { contentDescription = "Replay 15 seconds" },
-     shape = CircleShape, contentPadding = PaddingValues(0.dp),
-     enabled = player != null,
-     onClick = { player?.let { position = (it.currentPosition - 15000L).coerceAtLeast(0).toInt(); it.seekTo(position.toLong()); onProgress(position) } }
-    ) { Text("↶ 15", color = Color.White, fontSize = 16.sp) }
-    Button(
-     enabled = player != null,
-     modifier = Modifier.size(80.dp).semantics { contentDescription = if (playing) "Pause" else "Play" },
-     shape = CircleShape, contentPadding = PaddingValues(0.dp),
-     onClick = { player?.let { if (it.isPlaying) { it.pause(); playing = false; onProgress(it.currentPosition.toInt()) } else { it.play(); playing = true } } },
-     colors = ButtonDefaults.buttonColors(containerColor = purple, contentColor = ink)
-    ) { Text(if (playing) "Ⅱ" else "▶", fontSize = 30.sp, fontWeight = FontWeight.Bold) }
-    OutlinedButton(
-     modifier = Modifier.size(60.dp).semantics { contentDescription = "Forward 30 seconds" },
-     shape = CircleShape, contentPadding = PaddingValues(0.dp),
-     enabled = player != null,
-     onClick = { player?.let { position = (it.currentPosition + 30000L).coerceAtMost(duration.toLong()).toInt(); it.seekTo(position.toLong()); onProgress(position) } }
-    ) { Text("30 ↷", color = Color.White, fontSize = 16.sp) }
+    GhostSkipButton(15, true, player != null) { player?.let { position = (it.currentPosition - 15000L).coerceAtLeast(0).toInt(); it.seekTo(position.toLong()); onProgress(position) } }
+    Box(
+     Modifier.size(83.dp).clip(CircleShape)
+      .background(Brush.linearGradient(listOf(p.accent, p.hot)))
+      .border(1.5.dp, p.accent, CircleShape)
+      .semantics { contentDescription = if (playing) "Pause" else "Play" }
+      .clickable(enabled = player != null, role = Role.Button) { player?.let { if (it.isPlaying) { it.pause(); playing = false; onProgress(it.currentPosition.toInt()) } else { it.play(); playing = true } } },
+     contentAlignment = Alignment.Center
+    ) { GhostIcon(if (playing) GhostGlyph.PAUSE else GhostGlyph.PLAY, p.onAccent, 36.dp) }
+    GhostSkipButton(30, false, player != null) { player?.let { position = (it.currentPosition + 30000L).coerceAtMost(duration.toLong()).toInt(); it.seekTo(position.toLong()); onProgress(position) } }
    }
-   Spacer(Modifier.height(24.dp))
-   HorizontalDivider(color = outline)
-   Spacer(Modifier.height(12.dp))
-   Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-    TextButton(
-     modifier = Modifier.weight(1f).heightIn(min = 60.dp).clip(RoundedCornerShape(12.dp)).background(surface),
-     onClick = {
-      speed = when (speed) { 0.75f -> 1f; 1f -> 1.25f; 1.25f -> 1.5f; 1.5f -> 2f; else -> 0.75f }
-      runCatching { player?.setPlaybackSpeed(speed) }
-     }
-    ) {
-     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-      Text("${speed}×", color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-      Text("Playback speed", color = muted, style = MaterialTheme.typography.labelSmall)
-     }
+   Spacer(Modifier.height(23.dp))
+   Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+    GhostPlayerTool(Modifier.weight(1f), "Speed", value = "${speed}×") {
+     speed = when (speed) { 0.75f -> 1f; 1f -> 1.25f; 1.25f -> 1.5f; 1.5f -> 2f; else -> 0.75f }
+     runCatching { player?.setPlaybackSpeed(speed) }
     }
-    TextButton(
-     modifier = Modifier.weight(1f).heightIn(min = 60.dp).clip(RoundedCornerShape(12.dp)).background(surface),
-     onClick = {
-      sleepMinutes = when (sleepMinutes) { 0 -> 15; 15 -> 30; 30 -> 60; else -> 0 }
-      sleepUntil = if (sleepMinutes == 0) 0L else System.currentTimeMillis() + sleepMinutes * 60_000L
-     }
-    ) {
-     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-      Text(if (sleepMinutes == 0) "Off" else "${sleepMinutes} min", color = if (sleepMinutes == 0) Color.White else purple, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-      Text("Sleep timer", color = muted, style = MaterialTheme.typography.labelSmall)
-     }
+    GhostPlayerTool(Modifier.weight(1f), "Details", glyph = GhostGlyph.LIBRARY) { detailsOpen = true }
+    GhostPlayerTool(Modifier.weight(1f), if (sleepMinutes == 0) "Sleep" else "${sleepMinutes} min", glyph = GhostGlyph.MOON, active = sleepMinutes > 0) {
+     sleepMinutes = when (sleepMinutes) { 0 -> 15; 15 -> 30; 30 -> 60; else -> 0 }
+     sleepUntil = if (sleepMinutes == 0) 0L else System.currentTimeMillis() + sleepMinutes * 60_000L
     }
+    GhostPlayerTool(Modifier.weight(1f), "Bookmark", glyph = GhostGlyph.BOOKMARK, active = marks.isNotEmpty()) { marksOpen = true }
    }
-   Spacer(Modifier.height(24.dp))
+   Spacer(Modifier.height(20.dp))
   }
+ }
+ if (detailsOpen) {
+  AlertDialog(onDismissRequest = { detailsOpen = false }, title = { Text(displayTitle) }, text = {
+   Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    if (displayAuthor.isNotBlank() && displayAuthor != "YOUR AUDIOBOOK") Text(displayAuthor, color = p.muted)
+    Text("Total duration: " + if (duration > 0) formatAudioTime(duration) else "Unavailable")
+    Text("Current position: " + formatAudioTime(position))
+    Text("File: " + file.extension.uppercase())
+   }
+  }, confirmButton = { TextButton(onClick = { detailsOpen = false }) { Text("Done") } })
+ }
+ if (marksOpen) {
+  AlertDialog(onDismissRequest = { marksOpen = false }, title = { Text("Audiobook bookmarks") }, text = {
+   Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    if (marks.isEmpty()) Text("Save a moment to return to later.", color = p.muted)
+    else LazyColumn(Modifier.heightIn(max = 258.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+     items(marks, key = { it }) { mark ->
+      Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+       TextButton(modifier = Modifier.weight(1f), enabled = player != null,
+        onClick = { val target = if (duration > 0) mark.coerceAtMost(duration) else mark; position = target; player?.seekTo(target.toLong()); onProgress(target); marksOpen = false }) {
+        Text(formatAudioTime(mark))
+       }
+       TextButton(onClick = { saveMarks(marks.filterNot { it == mark }) }) { Text("Remove") }
+      }
+     }
+    }
+   }
+  }, confirmButton = {
+   TextButton(enabled = player != null && duration > 0, onClick = {
+    val target = player?.currentPosition?.coerceIn(0L, duration.toLong())?.toInt() ?: position
+    saveMarks(marks + target)
+    marksOpen = false
+   }) { Text("Save current position") }
+  }, dismissButton = { TextButton(onClick = { marksOpen = false }) { Text("Close") } })
+ }
+}
+
+@Composable
+private fun GhostSkipButton(seconds: Int, rewind: Boolean, enabled: Boolean, onClick: () -> Unit) {
+ val p = ghostLook.palette
+ Column(Modifier.size(61.dp).clip(CircleShape).border(1.dp, p.line, CircleShape)
+  .semantics { contentDescription = if (rewind) "Replay $seconds seconds" else "Forward $seconds seconds" }
+  .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+  horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+  GhostIcon(if (rewind) GhostGlyph.REPLAY else GhostGlyph.FORWARD, if(enabled) p.text else p.muted, 22.dp)
+  Text(seconds.toString(), color = p.text, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+ }
+}
+
+@Composable
+private fun GhostPlayerTool(modifier: Modifier, label: String, value: String? = null, glyph: GhostGlyph? = null, active: Boolean = false, onClick: () -> Unit) {
+ val p = ghostLook.palette
+ Column(modifier.heightIn(min = 65.dp).clip(RoundedCornerShape(10.dp)).background(p.surface)
+  .border(1.dp, if (active) p.accent else p.line, RoundedCornerShape(10.dp))
+  .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 3.dp, vertical = 10.dp),
+  horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically)) {
+  if (glyph != null) GhostIcon(glyph, if(active) p.accent else p.text, 24.dp, "classic")
+  else if (value != null) Text(value, color = p.text, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+  Text(label, color = if(active) p.accent else p.muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
  }
 }
 
