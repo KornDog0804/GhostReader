@@ -14,6 +14,12 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -86,11 +92,16 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 
-private val accent = Color(0xFFB784FF)
-private val screenBg = Color(0xFF0C0C12)
-private val panel = Color(0xFF1C1B25)
-private val secondaryText = Color(0xFFB1ACBD)
-private val subtleLine = Color(0xFF35323F)
+private val accent: Color
+    @Composable get() = ghostLook.palette.accent
+private val screenBg: Color
+    @Composable get() = ghostLook.palette.bg
+private val panel: Color
+    @Composable get() = ghostLook.palette.surface
+private val secondaryText: Color
+    @Composable get() = ghostLook.palette.muted
+private val subtleLine: Color
+    @Composable get() = ghostLook.palette.line
 
 /** One thing on the shelf: an ebook (or one book of an anthology) or an audiobook. */
 internal data class ShelfEntry(
@@ -136,48 +147,65 @@ private fun orderedShelf(entries: List<ShelfEntry>) =
 
 // ---------------------------------------------------------------- home
 
-/** The front door: the GhostReader art with My Library and Add Books. */
+/** The original GhostReader artwork remains the focal point of the home screen. */
 @Composable
-internal fun HomeSplash(onLibrary: () -> Unit, onAddBooks: () -> Unit) {
-    Column(
-        Modifier
-            .fillMaxSize()
-            .background(Color(0xFF010004))
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .padding(horizontal = 24.dp, vertical = 16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+internal fun HomeSplash(
+    onLibrary: () -> Unit,
+    onAddBooks: () -> Unit,
+    onDownloads: () -> Unit,
+    onSettings: () -> Unit,
+    continueLabel: String?,
+    onContinue: () -> Unit
+) {
+    val p = ghostLook.palette
+    BoxWithConstraints(
+        Modifier.fillMaxSize()
+            .background(Brush.verticalGradient(listOf(p.bg, p.raised, p.bg)))
+            .statusBarsPadding().navigationBarsPadding(),
+        contentAlignment = Alignment.TopCenter
     ) {
-        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-            Image(
-                painter = painterResource(R.drawable.ghost_logo),
-                contentDescription = "GhostReader",
-                contentScale = ContentScale.Fit,
-                modifier = Modifier.fillMaxSize()
-            )
+        val heroHeight = (maxHeight * 0.46f).coerceIn(170.dp, 390.dp)
+        Column(
+            Modifier.widthIn(max = 520.dp).fillMaxWidth().verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = 14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Box(Modifier.fillMaxWidth().height(heroHeight), contentAlignment = Alignment.Center) {
+                Image(painterResource(R.drawable.ghost_logo), contentDescription = "GhostReader",
+                    contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+            }
+            Spacer(Modifier.height(6.dp))
+            if (continueLabel != null) {
+                HomeButton(continueLabel, GhostGlyph.PLAY, filled = true, onClick = onContinue)
+                Spacer(Modifier.height(10.dp))
+            }
+            HomeButton("My Library", GhostGlyph.LIBRARY, filled = continueLabel == null, onClick = onLibrary)
+            Spacer(Modifier.height(10.dp))
+            HomeButton("Add Books", GhostGlyph.PLUS, filled = false, onClick = onAddBooks)
+            Spacer(Modifier.height(10.dp))
+            HomeButton("Downloads", GhostGlyph.DOWNLOAD, filled = false, onClick = onDownloads)
+            Spacer(Modifier.height(10.dp))
+            HomeButton("Settings", GhostGlyph.SETTINGS, filled = false, onClick = onSettings)
+            Spacer(Modifier.height(14.dp))
         }
-        Spacer(Modifier.height(16.dp))
-        HomeButton("My Library", filled = true, onClick = onLibrary)
-        Spacer(Modifier.height(12.dp))
-        HomeButton("Add Books", filled = false, onClick = onAddBooks)
-        Spacer(Modifier.height(8.dp))
     }
 }
 
 @Composable
-private fun HomeButton(label: String, filled: Boolean, onClick: () -> Unit) {
+private fun HomeButton(label: String, glyph: GhostGlyph, filled: Boolean, onClick: () -> Unit) {
+    val p = ghostLook.palette
     Row(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(if (filled) Color(0xFF6D3FD0) else Color(0xFF14101C))
-            .then(if (filled) Modifier else Modifier.border(1.dp, Color(0xFF3A2D52), RoundedCornerShape(12.dp)))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 20.dp, vertical = 18.dp),
+        Modifier.fillMaxWidth().heightIn(min = 53.dp).clip(RoundedCornerShape(13.dp))
+            .background(Brush.horizontalGradient(if (filled) listOf(p.hot, p.accent) else listOf(p.surface, p.raised)))
+            .border(1.dp, if (filled) p.accent else p.line, RoundedCornerShape(13.dp))
+            .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(label, color = Color.White, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-        Text("›", color = Color.White, style = MaterialTheme.typography.titleLarge)
+        val foreground = if (filled) p.onAccent else p.text
+        GhostIcon(glyph, if (filled) foreground else p.accent, 23.dp, ghostLook.iconStyle)
+        Spacer(Modifier.width(14.dp))
+        Text(label, color = foreground, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+        Text("›", color = foreground, fontSize = 22.sp)
     }
 }
 
@@ -185,61 +213,27 @@ private fun HomeButton(label: String, filled: Boolean, onClick: () -> Unit) {
 
 @Composable
 internal fun ShellNav(selected: Int, onSelect: (Int) -> Unit) {
-    NavigationBar(containerColor = Color(0xFF15141D)) {
-        val colors = NavigationBarItemDefaults.colors(
-            selectedIconColor = accent,
-            selectedTextColor = accent,
-            indicatorColor = Color(0xFF241A35),
-            unselectedIconColor = secondaryText,
-            unselectedTextColor = secondaryText
-        )
-        listOf("Library", "Downloads", "Discover", "Settings").forEachIndexed { index, label ->
-            NavigationBarItem(
-                selected = selected == index,
-                onClick = { onSelect(index) },
-                icon = { ShelfNavIcon(index, if (selected == index) accent else secondaryText) },
-                label = { Text(label, fontSize = 11.sp, fontWeight = if (selected == index) FontWeight.SemiBold else FontWeight.Normal) },
-                colors = colors
-            )
-        }
-    }
-}
-
-@Composable
-private fun ShelfNavIcon(index: Int, color: Color) {
-    Canvas(Modifier.size(23.dp)) {
-        val unit = size.minDimension / 24f
-        val line = 1.8f * unit
-        fun p(x: Float, y: Float) = Offset(x * unit, y * unit)
-        fun segment(x1: Float, y1: Float, x2: Float, y2: Float) {
-            drawLine(color, p(x1, y1), p(x2, y2), line, cap = StrokeCap.Round)
-        }
-        when (index) {
-            0 -> {
-                for (x in listOf(3f, 9f, 15f)) {
-                    drawRoundRect(color, p(x, 3f), Size(5f * unit, 18f * unit), CornerRadius(1.5f * unit), style = Stroke(line))
-                }
-            }
-            1 -> {
-                segment(12f, 3f, 12f, 15f)
-                segment(7f, 10f, 12f, 15f)
-                segment(17f, 10f, 12f, 15f)
-                segment(4f, 17f, 4f, 21f)
-                segment(4f, 21f, 20f, 21f)
-                segment(20f, 21f, 20f, 17f)
-            }
-            2 -> {
-                drawCircle(color, 7f * unit, p(10f, 10f), style = Stroke(line))
-                segment(15f, 15f, 21f, 21f)
-            }
-            else -> {
-                drawCircle(color, 8f * unit, p(12f, 12f), style = Stroke(line))
-                drawCircle(color, 3f * unit, p(12f, 12f), style = Stroke(line))
-                for (i in 0 until 8) {
-                    val angle = i * Math.PI / 4
-                    val x = kotlin.math.cos(angle).toFloat()
-                    val y = kotlin.math.sin(angle).toFloat()
-                    segment(12f + 8f*x, 12f + 8f*y, 12f + 11f*x, 12f + 11f*y)
+    val look = ghostLook
+    val p = look.palette
+    Column(Modifier.fillMaxWidth().background(p.surface)) {
+        Box(Modifier.fillMaxWidth().height(1.dp).background(p.line))
+        Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 6.dp, vertical = 4.dp)) {
+            listOf(0 to "Library", 2 to "Discover", 1 to "Downloads", 3 to "Settings").forEach { (index, label) ->
+                val chosen = selected == index
+                val color = if (chosen) p.accent else p.muted
+                Column(
+                    Modifier.weight(1f).heightIn(min = 57.dp).clip(RoundedCornerShape(12.dp))
+                        .selectable(selected = chosen, role = Role.Tab, onClick = { onSelect(index) })
+                        .padding(vertical = 5.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Box(Modifier.width(47.dp).height(29.dp).clip(RoundedCornerShape(9.dp))
+                        .background(if (chosen) p.raised else Color.Transparent), contentAlignment = Alignment.Center) {
+                        val glyph = when(index) { 0 -> GhostGlyph.LIBRARY; 1 -> GhostGlyph.DOWNLOAD; 2 -> GhostGlyph.SEARCH; else -> GhostGlyph.SETTINGS }
+                        GhostIcon(glyph, color, 22.dp, look.iconStyle)
+                    }
+                    Text(label, color = color, fontSize = 11.sp, fontWeight = if (chosen) FontWeight.SemiBold else FontWeight.Normal)
                 }
             }
         }
@@ -260,6 +254,13 @@ private fun CoverTile(entry: ShelfEntry, onOpen: () -> Unit, onLong: () -> Unit)
         }
     }
     val displayEntry = if (documentCover != null && entry.cover == null) entry.copy(cover = documentCover) else entry
+    val p = ghostLook.palette
+    val wall = ghostLook.coverWall
+    val reading = remember { context.getSharedPreferences("reading", 0) }
+    val saved = entry.audio?.let { reading.getInt("audio_" + it.name, 0).toLong() } ?: 0L
+    val fraction = if (entry.audio != null && entry.durationMs > 0L && saved > 0L)
+        (saved.toFloat() / entry.durationMs).coerceIn(0f, 1f) else null
+    val readingStarted = entry.book?.let { reading.getInt(it.progressKey, 0) > 0 || reading.getInt(it.progressKey + "_page", 0) > 0 } == true
     Column(
         Modifier
             .clip(RoundedCornerShape(10.dp))
@@ -271,13 +272,14 @@ private fun CoverTile(entry: ShelfEntry, onOpen: () -> Unit, onLong: () -> Unit)
                 .aspectRatio(if (entry.audio != null) 1f else 2f / 3f)
                 .clip(RoundedCornerShape(10.dp))
                 .background(panel)
+                .border(1.dp, p.line.copy(alpha = .85f), RoundedCornerShape(10.dp))
         ) {
             ShelfCover(displayEntry.cover, entry.title, entry.author, Modifier.fillMaxSize(), fit = entry.audio != null)
             if (entry.comic != null) {
-                Text("CBZ", color = Color.White, fontSize = 10.sp, modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp).background(Color(0xCC6D3FD0), RoundedCornerShape(4.dp)).padding(horizontal=4.dp, vertical=2.dp))
+                Text("CBZ", color = Color.White, fontSize = 10.sp, modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp).background(p.raised.copy(alpha = .95f), RoundedCornerShape(4.dp)).padding(horizontal=4.dp, vertical=2.dp))
             }
             if (entry.pdf != null) {
-                Text("PDF", color = Color.White, fontSize = 10.sp, modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp).background(Color(0xCC6D3FD0), RoundedCornerShape(4.dp)).padding(horizontal=4.dp, vertical=2.dp))
+                Text("PDF", color = Color.White, fontSize = 10.sp, modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp).background(p.raised.copy(alpha = .95f), RoundedCornerShape(4.dp)).padding(horizontal=4.dp, vertical=2.dp))
             }
             if (entry.audio != null) {
                 Text(
@@ -286,15 +288,25 @@ private fun CoverTile(entry: ShelfEntry, onOpen: () -> Unit, onLong: () -> Unit)
                     fontWeight = FontWeight.SemiBold,
                     color = Color.White,
                     modifier = Modifier.align(Alignment.BottomEnd).padding(5.dp)
-                        .background(Color(0xDD16121D), RoundedCornerShape(5.dp))
+                        .background(p.bg.copy(alpha = .92f), RoundedCornerShape(5.dp))
                         .padding(horizontal = 5.dp, vertical = 3.dp)
                 )
             }
         }
         Spacer(Modifier.height(8.dp))
-        Text(entry.title, color = Color.White, fontWeight = FontWeight.Medium, fontSize = 13.sp, lineHeight = 17.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(entry.title, color = p.text, fontWeight = FontWeight.SemiBold, fontSize = if (wall) 14.sp else 12.sp, lineHeight = if (wall) 18.sp else 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
         if (entry.author.isNotBlank() && !entry.author.startsWith("Unknown")) {
             Text(entry.author, color = secondaryText, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (fraction != null) {
+            Spacer(Modifier.height(7.dp))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                LinearProgressIndicator(progress = { fraction }, modifier = Modifier.weight(1f).height(3.dp).clip(RoundedCornerShape(3.dp)), color = p.accent, trackColor = p.line)
+                Spacer(Modifier.width(5.dp))
+                Text("${(fraction * 100).toInt()}%", color = p.accent, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+            }
+        } else if (readingStarted) {
+            Text("In progress", color = p.accent, fontSize = 10.sp, fontWeight = FontWeight.Medium)
         }
     }
 }
@@ -302,7 +314,7 @@ private fun CoverTile(entry: ShelfEntry, onOpen: () -> Unit, onLong: () -> Unit)
 @Composable
 private fun EntryGrid(entries: List<ShelfEntry>, onOpen: (ShelfEntry) -> Unit, onLong: (ShelfEntry) -> Unit) {
     LazyVerticalGrid(
-        columns = GridCells.Adaptive(108.dp),
+        columns = GridCells.Adaptive(if (ghostLook.coverWall) 152.dp else 104.dp),
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 24.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -332,13 +344,13 @@ private fun GroupList(
                 Text("‹", color = accent, fontSize = 22.sp)
                 Spacer(Modifier.width(8.dp))
                 Text(current.first, color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("${current.second.size}", color = Color(0xFF9B8DB0))
+                Text("${current.second.size}", color = secondaryText)
             }
             Box(Modifier.weight(1f)) { EntryGrid(orderedShelf(current.second), onOpen, onLong) }
         }
     } else if (groups.isEmpty()) {
         Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
-            Text(emptyText, color = Color(0xFF9B8DB0), textAlign = TextAlign.Center)
+            Text(emptyText, color = secondaryText, textAlign = TextAlign.Center)
         }
     } else {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
@@ -358,9 +370,9 @@ private fun GroupList(
                     Spacer(Modifier.width(if (list.size > 1) 30.dp else 12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(name, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("${list.size} ${if (list.size == 1) "title" else "titles"}", color = Color(0xFF9B8DB0), fontSize = 12.sp)
+                        Text("${list.size} ${if (list.size == 1) "title" else "titles"}", color = secondaryText, fontSize = 12.sp)
                     }
-                    Text("›", color = Color(0xFF9B8DB0), fontSize = 20.sp)
+                    Text("›", color = secondaryText, fontSize = 20.sp)
                 }
             }
         }
@@ -480,46 +492,51 @@ private fun ContinueRow(entries: List<ShelfEntry>, onOpen: (ShelfEntry) -> Unit,
         )
     }
     if (resumable.isEmpty()) return
-    Column(Modifier.fillMaxWidth().padding(top = 6.dp)) {
-        Text("Continue listening", color = Color.White, style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 16.dp, bottom = 9.dp))
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            resumable.forEach { (entry, pos) ->
-                val progress = if (entry.durationMs > 0L) (pos.toFloat() / entry.durationMs).coerceIn(0f, 1f) else null
-                Row(
-                    Modifier.width(264.dp).clip(RoundedCornerShape(14.dp)).background(panel)
-                        .border(1.dp, subtleLine, RoundedCornerShape(14.dp))
-                        .combinedClickable(onClick = { onOpen(entry) }, onLongClick = { confirmHide = entry })
-                        .padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    ShelfCover(entry.cover, entry.title, entry.author,
-                        Modifier.size(70.dp).clip(RoundedCornerShape(7.dp)), fit = true)
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(entry.title, color = Color.White, fontWeight = FontWeight.SemiBold,
-                            fontSize = 13.sp, lineHeight = 17.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        Spacer(Modifier.height(6.dp))
-                        if (progress != null) {
-                            LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(3.dp)), color = accent, trackColor = subtleLine)
-                            Spacer(Modifier.height(5.dp))
+    val p = ghostLook.palette
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Continue listening", color = p.text, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            if(resumable.size > 1) Text("${resumable.size} books", color = p.muted, fontSize = 11.sp)
+        }
+        Spacer(Modifier.height(10.dp))
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val cardWidth = (maxWidth - 32.dp).coerceIn(248.dp, 435.dp)
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                resumable.forEach { (entry, pos) ->
+                    val progress = if (entry.durationMs > 0L) (pos.toFloat() / entry.durationMs).coerceIn(0f, 1f) else null
+                    Row(
+                        Modifier.width(cardWidth).clip(RoundedCornerShape(14.dp))
+                            .background(Brush.horizontalGradient(listOf(p.surface, p.raised)))
+                            .border(1.dp, p.accent.copy(alpha = .75f), RoundedCornerShape(14.dp))
+                            .combinedClickable(onClick = { onOpen(entry) }, onLongClick = { confirmHide = entry })
+                            .padding(11.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        ShelfCover(entry.cover, entry.title, entry.author, Modifier.size(78.dp).clip(RoundedCornerShape(8.dp)), fit = true)
+                        Spacer(Modifier.width(11.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(entry.title, color = p.text, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 18.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Spacer(Modifier.height(7.dp))
+                            val t = pos / 1000
+                            val remaining = (entry.durationMs - pos).coerceAtLeast(0L) / 60_000L
+                            Text(if (progress != null) "${(progress*100).toInt()}%  ·  ${remaining/60}h ${remaining%60}m left" else "%d:%02d:%02d in".format(t / 3600, t / 60 % 60, t % 60),
+                                color = p.accent, fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (progress != null) {
+                                Spacer(Modifier.height(7.dp))
+                                LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(4.dp)), color = p.accent, trackColor = p.line)
+                            }
                         }
-                        val t = pos / 1000
-                        val remaining = (entry.durationMs - pos).coerceAtLeast(0L) / 60_000L
-                        Text(
-                            if (entry.durationMs > 0L) "${remaining / 60}h ${remaining % 60}m left"
-                            else "%d:%02d:%02d in".format(t / 3600, t / 60 % 60, t % 60),
-                            color = secondaryText, fontSize = 11.sp, maxLines = 1
-                        )
+                        Spacer(Modifier.width(9.dp))
+                        Box(Modifier.size(38.dp).clip(CircleShape).background(p.accent), contentAlignment = Alignment.Center) {
+                            GhostIcon(GhostGlyph.PLAY, p.onAccent, 21.dp)
+                        }
                     }
                 }
             }
         }
     }
-    Spacer(Modifier.height(8.dp))
+    Spacer(Modifier.height(12.dp))
 }
 
 /** My Library: cover tiles with Books, Authors and Series tabs, and search. */
@@ -765,25 +782,28 @@ internal fun LibraryScreen(
             }
         )
     }
+    val look = ghostLook
+    val p = look.palette
     Column(Modifier.fillMaxSize().background(screenBg).statusBarsPadding()) {
         Row(
-            Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 10.dp, bottom = 4.dp),
+            Modifier.fillMaxWidth().padding(start = 18.dp, end = 14.dp, top = 12.dp, bottom = 7.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(Modifier.weight(1f)) {
-                Text("My Library", color = Color.White, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.headlineMedium)
-                if (loaded != null) {
-                    Text("${loaded.orEmpty().size + imageBooks.size} titles", color = secondaryText, fontSize = 12.sp)
-                }
+                Text("My Library", color = p.text, fontWeight = FontWeight.Bold, fontSize = 28.sp, lineHeight = 32.sp)
+                if (loaded != null) Text("${loaded.orEmpty().size + imageBooks.size} titles", color = p.muted, fontSize = 12.sp)
             }
-            Box(
-                Modifier.size(48.dp).clip(RoundedCornerShape(14.dp)).background(panel)
-                    .semantics { contentDescription = if (searching) "Close search" else "Search library" }
-                    .clickable { searching = !searching; if (!searching) query = "" },
-                contentAlignment = Alignment.Center
-            ) {
-                if (searching) Text("×", color = accent, fontSize = 24.sp)
-                else ShelfNavIcon(2, accent)
+            Box(Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)).background(p.raised)
+                .semantics { contentDescription = if (searching) "Close search" else "Search library" }
+                .clickable { searching = !searching; if (!searching) query = "" }, contentAlignment = Alignment.Center) {
+                if (searching) Text("×", color = p.accent, fontSize = 24.sp) else GhostIcon(GhostGlyph.SEARCH, p.accent, 21.dp)
+            }
+            Spacer(Modifier.width(8.dp))
+            Box(Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)).background(p.raised)
+                .border(1.dp, if (look.coverWall) p.accent else p.line, RoundedCornerShape(12.dp))
+                .semantics { contentDescription = if (look.coverWall) "Switch to modern library" else "Switch to cover wall" }
+                .clickable { look.selectWall(!look.coverWall) }, contentAlignment = Alignment.Center) {
+                GhostIcon(if(look.coverWall) GhostGlyph.LIBRARY else GhostGlyph.GRID, p.accent, 21.dp)
             }
         }
         if (searching) {
@@ -805,12 +825,12 @@ internal fun LibraryScreen(
                     shape = RoundedCornerShape(24.dp),
                     colors = FilterChipDefaults.filterChipColors(
                         containerColor = panel, labelColor = secondaryText,
-                        selectedContainerColor = Color(0xFF36284E), selectedLabelColor = Color.White
+                        selectedContainerColor = p.accent, selectedLabelColor = p.onAccent
                     )
                 )
             }
         }
-        if (!searching && tab == 0 && (mediaFilter == "All" || mediaFilter == "Audio")) ContinueRow(entries, open, accent)
+        if (!look.coverWall && !searching && tab == 0 && (mediaFilter == "All" || mediaFilter == "Audio")) ContinueRow(entries, open, accent)
         if (mediaFilter != "Image Books") TabRow(selectedTabIndex = tab, containerColor = Color.Transparent, contentColor = accent) {
             listOf("Books", "Authors", "Series").forEachIndexed { index, label ->
                 Tab(selected = tab == index, onClick = { tab = index }, text = {
@@ -828,7 +848,7 @@ internal fun LibraryScreen(
                     Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
                         Text(
                             if (query.isBlank()) "Your library is waiting. Open Downloads to add books." else "Nothing matches that search.",
-                            color = Color(0xFF9B8DB0),
+                            color = secondaryText,
                             textAlign = TextAlign.Center
                         )
                     }
