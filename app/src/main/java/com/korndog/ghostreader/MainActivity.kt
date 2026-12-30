@@ -72,7 +72,7 @@ class MainActivity : ComponentActivity() {
  override fun onCreate(savedInstanceState: Bundle?) {
   super.onCreate(savedInstanceState)
   acceptMagnet(intent)
-  setContent { MaterialTheme(colorScheme = darkColorScheme(primary = violet, background = dark, surface = Color(0xFF191321))) { GhostApp(incomingMagnet.value, onMagnetConsumed = { incomingMagnet.value = null }) } }
+  setContent { GhostAppearance { GhostApp(incomingMagnet.value, onMagnetConsumed = { incomingMagnet.value = null }) } }
  }
 }
 
@@ -85,6 +85,7 @@ private fun GhostApp(incomingMagnet: String?, onMagnetConsumed: () -> Unit) {
  var books by remember { mutableStateOf(scanBooks(shelf)) }
  var selected by remember { mutableStateOf<Book?>(null) }
  var selectedAudio by remember { mutableStateOf<File?>(null) }
+ var hasOpenedAudio by remember { mutableStateOf(false) }
  var selectedComic by remember { mutableStateOf<File?>(null) }
  var selectedImageFolder by remember { mutableStateOf<ImageFolderBook?>(null) }
  var imageFolders by remember { mutableStateOf(savedImageFolders(ctx)) }
@@ -312,12 +313,38 @@ private fun GhostApp(incomingMagnet: String?, onMagnetConsumed: () -> Unit) {
    error = null
   } catch (e: Exception) { error = e.message ?: "Could not open book" }
  }
- Surface(color = dark, modifier = Modifier.fillMaxSize()) {
+ fun openAudio(f: File) {
+        // Fetch the newest spot (from the TV) first, but never make the player wait more than 3 seconds for it.
+        Thread {
+         var report: CloudSync.AudioSyncReport? = null
+         var err = ""
+         val t = Thread { try { report = CloudSync.syncAudioProgress(ctx, pull = true, focus = f) } catch (e: Exception) { err = "Progress sync problem: " + (e.message ?: "unknown") } }.also { it.start() }
+         t.join(3000)
+         val note = report?.message ?: err.ifBlank { "Progress sync is still working..." }
+         val more = (report?.detail.orEmpty() + " last send: " + CloudSync.lastAudioSend(ctx)).trim()
+         uiHandler.post {
+          android.widget.Toast.makeText(ctx, note, android.widget.Toast.LENGTH_LONG).show()
+          android.widget.Toast.makeText(ctx, more, android.widget.Toast.LENGTH_LONG).show()
+          selectedAudio = f
+          hasOpenedAudio = true
+         }
+        }.start()
+ }
+ val palette = ghostLook.palette
+ // Read existing progress only. No new reader or audio state is introduced here.
+ val resumeAudio = if (showHome) audioFiles.filter { file ->
+  prefs.getInt("audio_" + file.name, 0) > 10_000 &&
+    prefs.getLong("audiots_" + file.name, 0L) > prefs.getLong("audiohide_" + file.name, 0L)
+ }.maxByOrNull { prefs.getLong("audiots_" + it.name, 0L) } else null
+ val resumeBook = if (showHome) books.firstOrNull {
+  prefs.getInt(it.progressKey, 0) > 0 || prefs.getInt(it.progressKey + "_page", 0) > 0
+ } else null
+ Surface(color = palette.bg, modifier = Modifier.fillMaxSize()) {
   if(selectedImageFolder != null) {
    ImageFolderReader(selectedImageFolder!!,onClose={selectedImageFolder=null})
   } else if(selectedPdf != null) {
    key(selectedPdf!!.absolutePath) { PdfReader(selectedPdf!!,onClose={selectedPdf=null}) }
-  } else Column(if (selectedAudio == null) Modifier.fillMaxSize() else Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 12.dp)) {
+  } else Column(if (selectedAudio == null) Modifier.fillMaxSize() else Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
    if (selectedPdf != null) {
     PdfReader(selectedPdf!!,onClose={selectedPdf=null})
    } else if (selectedComic != null) {
@@ -329,7 +356,17 @@ private fun GhostApp(incomingMagnet: String?, onMagnetConsumed: () -> Unit) {
      Thread { runCatching { CloudSync.syncAudioProgress(ctx, pull = false) } }.start()
     })
    } else if (selected == null && showHome) {
-    HomeSplash(onLibrary = { showHome = false; tab = 0 }, onAddBooks = { showHome = false; tab = 1 })
+    HomeSplash(
+     onLibrary = { showHome = false; tab = 0 },
+     onAddBooks = { showHome = false; tab = 1; showMagnet = false },
+     onDownloads = { showHome = false; tab = 1; showMagnet = true },
+     onSettings = { showHome = false; tab = 3 },
+     continueLabel = when { resumeAudio != null -> "Continue listening"; resumeBook != null -> "Continue reading"; else -> null },
+     onContinue = {
+      showHome = false
+      tab = 0
+      if (resumeAudio != null) openAudio(resumeAudio) else if (resumeBook != null) openBook(resumeBook)
+     })
     BackHandler(enabled = false) {}
    } else if (selected == null) {
     BackHandler { showHome = true }
@@ -343,22 +380,7 @@ private fun GhostApp(incomingMagnet: String?, onMagnetConsumed: () -> Unit) {
        onOpenComic = { selectedComic = it },
        onDeleteComic = { file -> if(file.delete()) comics=scanComics(File(ctx.filesDir,"comics")) else error="Could not delete comic" },
        onOpenBook = { openBook(it) }, onDeleteBook = { deleteCandidate = it },
-       onOpenAudio = { f ->
-        // Fetch the newest spot (from the TV) first, but never make the player wait more than 3 seconds for it.
-        Thread {
-         var report: CloudSync.AudioSyncReport? = null
-         var err = ""
-         val t = Thread { try { report = CloudSync.syncAudioProgress(ctx, pull = true, focus = f) } catch (e: Exception) { err = "Progress sync problem: " + (e.message ?: "unknown") } }.also { it.start() }
-         t.join(3000)
-         val note = report?.message ?: err.ifBlank { "Progress sync is still working..." }
-         val more = (report?.detail.orEmpty() + " last send: " + CloudSync.lastAudioSend(ctx)).trim()
-         uiHandler.post {
-          android.widget.Toast.makeText(ctx, note, android.widget.Toast.LENGTH_LONG).show()
-          android.widget.Toast.makeText(ctx, more, android.widget.Toast.LENGTH_LONG).show()
-          selectedAudio = f
-         }
-        }.start()
-       },
+       onOpenAudio = ::openAudio,
        onDeleteAudio = { deleteAudioCandidate = it },
        onOpenPdf = { selectedPdf = it },
        onDeletePdf = { file -> if(file.delete()) pdfFiles=scanPdfs(File(ctx.filesDir,"pdfs")) else error="Could not delete PDF" }
@@ -402,9 +424,10 @@ private fun GhostApp(incomingMagnet: String?, onMagnetConsumed: () -> Unit) {
       }
       2 -> DiscoverScreen(onMagnet = { selectedMagnet -> magnet = selectedMagnet; magnetMode = "epub"; showMagnet = true; tab = 1 })
       else -> Column(Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp)) {
-       Text("Settings", color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
-       Spacer(Modifier.height(16.dp))
-       Text("SYNC  •  CLOUDFLARE", color = violet, fontWeight = FontWeight.Bold)
+       Text("Settings", color = palette.text, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.headlineMedium)
+       Spacer(Modifier.height(18.dp))
+       GhostAppearancePanel()
+       Text("SYNC  •  CLOUDFLARE", color = palette.accent, fontWeight = FontWeight.Bold)
        Spacer(Modifier.height(8.dp))
        OutlinedTextField(value = syncUrl, onValueChange = { syncUrl = it }, label = { Text("Sync address") }, singleLine = true, modifier = Modifier.fillMaxWidth())
        Spacer(Modifier.height(8.dp))
@@ -427,10 +450,10 @@ private fun GhostApp(incomingMagnet: String?, onMagnetConsumed: () -> Unit) {
          }
         }
        }) { Text(if (syncBusy) "Syncing…" else "Save & sync") }
-       Text(syncStatus, color = violet, style = MaterialTheme.typography.bodySmall)
+       Text(syncStatus, color = palette.accent, style = MaterialTheme.typography.bodySmall)
        Text("Keeps ebooks, PDFs and comics the same on every device using your own Cloudflare. Audiobooks and reading progress are not synced yet. Nothing on this phone is ever deleted by sync.", color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
        Spacer(Modifier.height(24.dp))
-       Text("STORAGE  •  TEMPORARY FILES", color = violet, fontWeight = FontWeight.Bold)
+       Text("STORAGE  •  TEMPORARY FILES", color = palette.accent, fontWeight = FontWeight.Bold)
        Spacer(Modifier.height(8.dp))
        Text(storageText, color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
        Spacer(Modifier.height(8.dp))
@@ -451,10 +474,10 @@ private fun GhostApp(incomingMagnet: String?, onMagnetConsumed: () -> Unit) {
          torrentWorker.execute { runCatching { StorageCleaner.autoClean(ctx.applicationContext) }; refreshStorage() }
         }) { Text("Temporary storage limit: " + (storageLimitMb / 1000) + " GB") }
        }
-       if (storageNote.isNotBlank()) Text(storageNote, color = violet, style = MaterialTheme.typography.bodySmall)
+       if (storageNote.isNotBlank()) Text(storageNote, color = palette.accent, style = MaterialTheme.typography.bodySmall)
        Text("Safe cleanup removes only temporary cache and unfinished download data. Your books, audiobooks, comics, bookmarks and reading progress are never touched. Leftovers are also cleaned automatically after downloads and when the app starts.", color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
        Spacer(Modifier.height(24.dp))
-       Text("SHARED LIBRARY  •  GOOGLE DRIVE", color = violet, fontWeight = FontWeight.Bold)
+       Text("SHARED LIBRARY  •  GOOGLE DRIVE", color = palette.accent, fontWeight = FontWeight.Bold)
        Spacer(Modifier.height(8.dp))
        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedButton(enabled = !backupBusy, onClick = { backupIncludesAudio = true; backupExport.launch("GhostReader-Library.zip") }) { Text("Save library") }
@@ -466,14 +489,14 @@ private fun GhostApp(incomingMagnet: String?, onMagnetConsumed: () -> Unit) {
        Text("Choose Google Drive in the Android file picker to save or load a portable ZIP of ebooks, audiobooks and progress. Manual transfer for now; automatic sync is not enabled.", color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
        if (backupBusy) {
          Spacer(Modifier.height(12.dp))
-         Text(backupPhase + if (backupPhase == "Saving") " • $backupPercent%" else " • Working...", color = violet, fontWeight = FontWeight.Bold)
+         Text(backupPhase + if (backupPhase == "Saving") " • $backupPercent%" else " • Working...", color = palette.accent, fontWeight = FontWeight.Bold)
          if (backupPhase == "Saving") {
           LinearProgressIndicator(progress = { backupPercent / 100f }, modifier = Modifier.fillMaxWidth())
          } else {
           LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
          }
         }
-        if (backupStatus.isNotBlank()) Text(backupStatus, color = violet, style = MaterialTheme.typography.bodySmall)
+        if (backupStatus.isNotBlank()) Text(backupStatus, color = palette.accent, style = MaterialTheme.typography.bodySmall)
         savedBackupUri?.let { saved ->
          if (!backupBusy) OutlinedButton(onClick = {
           runCatching {
@@ -484,6 +507,7 @@ private fun GhostApp(incomingMagnet: String?, onMagnetConsumed: () -> Unit) {
       }
      }
     }
+    if (hasOpenedAudio) GhostMiniPlayer(audioFiles, onOpen = ::openAudio)
     ShellNav(selected = tab, onSelect = { tab = it })
    } else {
     val book = selected!!
