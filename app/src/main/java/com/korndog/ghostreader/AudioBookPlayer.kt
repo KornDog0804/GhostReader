@@ -14,6 +14,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -142,71 +145,113 @@ internal fun AudioBookPlayer(file: File, savedPosition: Int, onProgress: (Int) -
    player = null
   }
  }
- Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-  Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-   TextButton(onClick = onClose) { Text("‹ LIBRARY", color = purple) }
-   Text("NOW LISTENING", color = Color(0xFFA999C1), style = MaterialTheme.typography.labelMedium, letterSpacing = 2.sp)
-  }
-  Spacer(Modifier.height(22.dp))
-  Box(
-   Modifier.fillMaxWidth(0.79f).aspectRatio(1f).clip(RoundedCornerShape(22.dp)).background(Color(0xFF251933)),
-   contentAlignment = Alignment.Center
-  ) {
-   if (coverArt != null) Image(coverArt.asImageBitmap(), contentDescription = "Audiobook cover", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-   else Column(horizontalAlignment = Alignment.CenterHorizontally) {
-    Text("GHOST", color = purple, fontSize = 34.sp, fontWeight = FontWeight.Black)
-    Text("READER", color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Black)
-    Spacer(Modifier.height(22.dp))
-    Text("◈", color = purple, fontSize = 58.sp)
-    Text("AUDIOBOOK", color = Color(0xFFBCA9D5), letterSpacing = 3.sp)
+ val ink = Color(0xFF101017)
+ val muted = Color(0xFFB1ACBD)
+ val surface = Color(0xFF1D1B27)
+ val outline = Color(0xFF363340)
+ val fraction = if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
+ Column(
+  Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+  horizontalAlignment = Alignment.CenterHorizontally
+ ) {
+  Column(Modifier.widthIn(max = 480.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+   Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+    TextButton(onClick = onClose, contentPadding = PaddingValues(horizontal = 0.dp, vertical = 6.dp)) {
+     Text("‹  Library", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+    }
+    Text("Now listening", color = muted, style = MaterialTheme.typography.labelLarge)
    }
+   Spacer(Modifier.height(12.dp))
+   Box(
+    Modifier.widthIn(max = 340.dp).fillMaxWidth(0.92f).aspectRatio(1f)
+     .clip(RoundedCornerShape(14.dp)).background(surface),
+    contentAlignment = Alignment.Center
+   ) {
+    if (coverArt != null) Image(coverArt.asImageBitmap(), contentDescription = "Audiobook cover", contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+    else Column(horizontalAlignment = Alignment.CenterHorizontally) {
+     Text("GHOSTREADER", color = purple, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+     Spacer(Modifier.height(12.dp))
+     Text("Audiobook", color = muted, style = MaterialTheme.typography.bodyMedium)
+    }
+   }
+   Spacer(Modifier.height(23.dp))
+   Text(displayTitle, color = Color.White, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis)
+   if (displayAuthor.isNotBlank() && displayAuthor != "YOUR AUDIOBOOK") {
+    Spacer(Modifier.height(5.dp))
+    Text(displayAuthor, color = muted, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+   }
+   Spacer(Modifier.height(20.dp))
+   if (failure != null) Text("Playback error: $failure", color = Color(0xFFFF9999))
+   Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+    Text("Progress", color = muted, style = MaterialTheme.typography.labelMedium)
+    if (duration > 0) Text("${(fraction * 100).toInt()}% complete", color = purple, style = MaterialTheme.typography.labelMedium)
+   }
+   Slider(
+    value = position.toFloat().coerceIn(0f, duration.coerceAtLeast(1).toFloat()),
+    onValueChange = { position = it.toInt() },
+    onValueChangeFinished = { player?.seekTo(position.toLong()); onProgress(position) },
+    valueRange = 0f..duration.coerceAtLeast(1).toFloat(),
+    enabled = player != null && duration > 0,
+    colors = SliderDefaults.colors(thumbColor = purple, activeTrackColor = purple, inactiveTrackColor = outline),
+    modifier = Modifier.fillMaxWidth()
+   )
+   Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+    Text(formatAudioTime(position), color = Color.White, style = MaterialTheme.typography.bodySmall)
+    Text("-" + formatAudioTime((duration - position).coerceAtLeast(0)), color = muted, style = MaterialTheme.typography.bodySmall)
+   }
+   Spacer(Modifier.height(22.dp))
+   Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceEvenly) {
+    OutlinedButton(
+     modifier = Modifier.size(60.dp).semantics { contentDescription = "Replay 15 seconds" },
+     shape = CircleShape, contentPadding = PaddingValues(0.dp),
+     enabled = player != null,
+     onClick = { player?.let { position = (it.currentPosition - 15000L).coerceAtLeast(0).toInt(); it.seekTo(position.toLong()); onProgress(position) } }
+    ) { Text("↶ 15", color = Color.White, fontSize = 16.sp) }
+    Button(
+     enabled = player != null,
+     modifier = Modifier.size(80.dp).semantics { contentDescription = if (playing) "Pause" else "Play" },
+     shape = CircleShape, contentPadding = PaddingValues(0.dp),
+     onClick = { player?.let { if (it.isPlaying) { it.pause(); playing = false; onProgress(it.currentPosition.toInt()) } else { it.play(); playing = true } } },
+     colors = ButtonDefaults.buttonColors(containerColor = purple, contentColor = ink)
+    ) { Text(if (playing) "Ⅱ" else "▶", fontSize = 30.sp, fontWeight = FontWeight.Bold) }
+    OutlinedButton(
+     modifier = Modifier.size(60.dp).semantics { contentDescription = "Forward 30 seconds" },
+     shape = CircleShape, contentPadding = PaddingValues(0.dp),
+     enabled = player != null,
+     onClick = { player?.let { position = (it.currentPosition + 30000L).coerceAtMost(duration.toLong()).toInt(); it.seekTo(position.toLong()); onProgress(position) } }
+    ) { Text("30 ↷", color = Color.White, fontSize = 16.sp) }
+   }
+   Spacer(Modifier.height(24.dp))
+   HorizontalDivider(color = outline)
+   Spacer(Modifier.height(12.dp))
+   Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+    TextButton(
+     modifier = Modifier.weight(1f).heightIn(min = 60.dp).clip(RoundedCornerShape(12.dp)).background(surface),
+     onClick = {
+      speed = when (speed) { 0.75f -> 1f; 1f -> 1.25f; 1.25f -> 1.5f; 1.5f -> 2f; else -> 0.75f }
+      runCatching { player?.setPlaybackSpeed(speed) }
+     }
+    ) {
+     Column(horizontalAlignment = Alignment.CenterHorizontally) {
+      Text("${speed}×", color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+      Text("Playback speed", color = muted, style = MaterialTheme.typography.labelSmall)
+     }
+    }
+    TextButton(
+     modifier = Modifier.weight(1f).heightIn(min = 60.dp).clip(RoundedCornerShape(12.dp)).background(surface),
+     onClick = {
+      sleepMinutes = when (sleepMinutes) { 0 -> 15; 15 -> 30; 30 -> 60; else -> 0 }
+      sleepUntil = if (sleepMinutes == 0) 0L else System.currentTimeMillis() + sleepMinutes * 60_000L
+     }
+    ) {
+     Column(horizontalAlignment = Alignment.CenterHorizontally) {
+      Text(if (sleepMinutes == 0) "Off" else "${sleepMinutes} min", color = if (sleepMinutes == 0) Color.White else purple, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+      Text("Sleep timer", color = muted, style = MaterialTheme.typography.labelSmall)
+     }
+    }
+   }
+   Spacer(Modifier.height(24.dp))
   }
-  Spacer(Modifier.height(25.dp))
-  Text(displayTitle, color = Color.White, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis)
-  Spacer(Modifier.height(5.dp))
-  Text(displayAuthor, color = purple, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center, maxLines = 2)
-  Spacer(Modifier.height(25.dp))
-  if (failure != null) Text("Playback error: $failure", color = Color(0xFFFF9999))
-  Slider(
-   value = position.toFloat().coerceIn(0f, duration.coerceAtLeast(1).toFloat()),
-   onValueChange = { position = it.toInt() },
-   onValueChangeFinished = { player?.seekTo(position.toLong()); onProgress(position) },
-   valueRange = 0f..duration.coerceAtLeast(1).toFloat(),
-   enabled = player != null && duration > 0,
-   colors = SliderDefaults.colors(thumbColor = purple, activeTrackColor = purple, inactiveTrackColor = Color(0xFF3A3050)),
-   modifier = Modifier.fillMaxWidth()
-  )
-  Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-   Text(formatAudioTime(position), color = Color.LightGray)
-   Text("-" + formatAudioTime((duration - position).coerceAtLeast(0)), color = Color.LightGray)
-  }
-  Spacer(Modifier.height(18.dp))
-  Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceEvenly) {
-   OutlinedButton(enabled = player != null, onClick = { player?.let { position = (it.currentPosition - 15000L).coerceAtLeast(0).toInt(); it.seekTo(position.toLong()); onProgress(position) } }) { Text("↶ 15") }
-   Button(
-    enabled = player != null,
-    modifier = Modifier.size(width = 112.dp, height = 72.dp),
-    onClick = { player?.let { if (it.isPlaying) { it.pause(); playing = false; onProgress(it.currentPosition.toInt()) } else { it.play(); playing = true } } },
-    colors = ButtonDefaults.buttonColors(containerColor = purple)
-   ) { Text(if (playing) "Ⅱ" else "▶", color = Color(0xFF170D20), fontSize = 28.sp) }
-   OutlinedButton(enabled = player != null, onClick = { player?.let { position = (it.currentPosition + 30000L).coerceAtMost(duration.toLong()).toInt(); it.seekTo(position.toLong()); onProgress(position) } }) { Text("30 ↷") }
-  }
-  Spacer(Modifier.height(24.dp))
-  HorizontalDivider(color = Color(0xFF3D304B))
-  Spacer(Modifier.height(12.dp))
-  Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-   TextButton(onClick = {
-    speed = when (speed) { 0.75f -> 1f; 1f -> 1.25f; 1.25f -> 1.5f; 1.5f -> 2f; else -> 0.75f }
-    runCatching { player?.setPlaybackSpeed(speed) }
-   }) { Text("${speed}× SPEED", color = purple) }
-   TextButton(onClick = {
-    sleepMinutes = when (sleepMinutes) { 0 -> 15; 15 -> 30; 30 -> 60; else -> 0 }
-    sleepUntil = if (sleepMinutes == 0) 0L else System.currentTimeMillis() + sleepMinutes * 60_000L
-   }) { Text(if (sleepMinutes == 0) "☾ SLEEP TIMER" else "☾ ${sleepMinutes} MIN", color = purple) }
-  }
-  Spacer(Modifier.height(14.dp))
-  Text("Background playback and lock-screen controls enabled", color = Color(0xFF9588A6), style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
-  Spacer(Modifier.height(30.dp))
  }
 }
 
